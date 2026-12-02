@@ -21,7 +21,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Server", "src\Server\Server
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Unity", "src\Unity\Unity.csproj", "{125C7A1A-0023-4E64-A620-E808AE58D966}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Unity.Desktop", "src\Unity.Desktop\Unity.Desktop.csproj", "{DA4E8854-4CBE-7661-DCA4-7B9D34657A32}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Desktop", "src\Desktop\Desktop.csproj", "{DA4E8854-4CBE-7661-DCA4-7B9D34657A32}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UniverseLib", "lib\UniverseLib\src\UniverseLib.csproj", "{B1F4C6D2-7A35-4E08-9C61-2D5AE83F4B17}"
 EndProject

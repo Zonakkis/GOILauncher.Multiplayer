@@ -197,7 +197,7 @@ PU 侧没有像素副本，编码必然失败——**"没装皮肤"走的正是�
 
 ## Multiplayer Settings
 
-- 设置完全归宿主：所有者是 `MultiplayerSettings`（`src/Unity.Desktop/Config`，`GOILauncher.Multiplayer.UI.Config`）。core 一层不认识它，`src/Unity` 里没有任何设置类型。
+- 设置完全归宿主：所有者是 `MultiplayerSettings`（`src/Desktop/Config`，`GOILauncher.Multiplayer.UI.Config`）。core 一层不认识它，`src/Unity` 里没有任何设置类型。
 - 落盘用 BepInEx 的 `ConfigFile`（`Plugin.Config`，节名 `Multiplayer`）。键名、类型、默认值、解析容错和写文件都归它，`MultiplayerSettings` 只补两条它不管的规矩：端口范围，和“清空主机名等于回到默认值”。
 - 换回 `ConfigFile` 的代价是这套设置只存在于 PC 宿主。以前放在 `src/Unity` 是为了三个平台共用一份键名和默认值，现在认定的边界是“怎么存是宿主自己的事”：以后的 Android / iOS 宿主各自实现自己的存储，core 不掺和。
 - 目前有六项：

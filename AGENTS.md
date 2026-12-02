@@ -9,7 +9,7 @@ Use `scripts\build.ps1` for all repository builds and test runs. Do not invoke `
 - Build and test: `.\scripts\build.ps1 -Configuration Debug -SkipRestore -RunTests`
 - One project: `.\scripts\build.ps1 -Project DedicatedServer -Configuration Debug -SkipRestore -RunTests`
 
-`-Project` takes a project name from `src\` (`Core`, `Client`, `Server`, `Unity`, `Unity.Desktop`,
+`-Project` takes a project name from `src\` (`Core`, `Client`, `Server`, `Unity`, `Desktop`,
 `DedicatedServer`) and restricts the run to that project and its dependency closure. Omit it to work
 on the whole solution. Note that `Server` is a project name, not the standalone server executable —
 that one is `DedicatedServer`.
@@ -36,7 +36,7 @@ Before changing gameplay, player lifecycle, networking, or state synchronization
 - `docs/agent/game-runtime.md`
 - `docs/agent/state-synchronization.md`
 
-Before changing anything the UI layer touches (`Unity.Desktop`, `IMultiplayerClient`, `IMultiplayerServer`, `IGameManager`, `MultiplayerCore`), read `docs/agent/ui-facade.md`. UI accesses multiplayer business through `IMultiplayerClient` and `IMultiplayerServer`, and may use `IGameManager` for scene state and in-game object references, not business operations. `MultiplayerCore` initializes the container. Add business capabilities to the existing client/server facades and game references to `IGameManager` instead of introducing new service roots.
+Before changing anything the UI layer touches (`Desktop`, `IMultiplayerClient`, `IMultiplayerServer`, `IGameManager`, `MultiplayerCore`), read `docs/agent/ui-facade.md`. UI accesses multiplayer business through `IMultiplayerClient` and `IMultiplayerServer`, and may use `IGameManager` for scene state and in-game object references, not business operations. `MultiplayerCore` initializes the container. Add business capabilities to the existing client/server facades and game references to `IGameManager` instead of introducing new service roots.
 
 Treat Unity object names and casing in `docs/agent/game-runtime.md` as exact. Do not infer object or component responsibilities from names alone; confirm them from code, runtime inspection, or the user.
 

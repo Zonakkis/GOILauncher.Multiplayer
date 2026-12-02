@@ -6,7 +6,7 @@
         '$(MSBuildProjectName)' == 'Client' Or
         '$(MSBuildProjectName)' == 'Server' Or
         '$(MSBuildProjectName)' == 'Unity' Or
-        '$(MSBuildProjectName)' == 'Unity.Desktop' Or
+        '$(MSBuildProjectName)' == 'Desktop' Or
         '$(MSBuildProjectName)' == 'DedicatedServer' Or
         '$(MSBuildProjectName)' == 'Multiplayer.Tests' Or
         '$(MSBuildProjectName)' == 'DedicatedServer.Tests'">

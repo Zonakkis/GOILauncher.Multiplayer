@@ -1,6 +1,6 @@
 # UI Facade
 
-UI 宿主（`Unity.Desktop`，以及以后可能的其它宿主）通过以下入口访问联机业务与游戏运行时：
+UI 宿主（`Desktop`，以及以后可能的其它宿主）通过以下入口访问联机业务与游戏运行时：
 
 - `MultiplayerCore` — 联机模块的根。`Initialize` 建出对象图并返回一个实例，`Dispose` 拆掉它；宿主持有这个实例，手里的实例为 `null` 即未加载，拆除后实例的三个门面属性也返回 `null`；
 - `IMultiplayerClient` — 客户端联机业务；
