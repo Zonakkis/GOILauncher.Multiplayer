@@ -158,8 +158,8 @@ src/UniverseLib/
 ##################################################
 # Decompiled game code
 ##################################################
-lib/Windows/**/Assembly-CSharp/
-lib/Android/**/Assembly-CSharp/
+lib/**/Assembly-CSharp/
+lib/**/MGCModpack/
 
 ##################################################
 # Agent
