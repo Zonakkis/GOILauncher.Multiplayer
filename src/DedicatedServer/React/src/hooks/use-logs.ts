@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fetchLogs } from "@/api/client";
+import { fetchLogs, UnauthorizedError } from "@/api/client";
 import type { LogEntryDto } from "@/api/contracts";
 import { DEFAULT_TIMEZONE_OFFSET_MINUTES, formatDateTimeAtOffset } from "@/lib/dashboard";
 
@@ -11,13 +11,19 @@ export interface FormattedLogEntry extends LogEntryDto {
   displayTime: string;
 }
 
-export function useLogs(timeZoneOffsetMinutes = DEFAULT_TIMEZONE_OFFSET_MINUTES) {
+export function useLogs(
+  token: string,
+  timeZoneOffsetMinutes = DEFAULT_TIMEZONE_OFFSET_MINUTES,
+  onUnauthorized?: () => void,
+) {
   const [rows, setRows] = useState<LogEntryDto[]>([]);
   const [paused, setPaused] = useState(false);
   const [level, setLevel] = useState<LogLevel>("ALL");
   const [query, setQuery] = useState("");
   const [connectionState, setConnectionState] = useState<LogConnectionState>("connecting");
   const sequence = useRef(0);
+  const onUnauthorizedRef = useRef(onUnauthorized);
+  onUnauthorizedRef.current = onUnauthorized;
 
   useEffect(() => {
     if (paused) return;
@@ -28,7 +34,7 @@ export function useLogs(timeZoneOffsetMinutes = DEFAULT_TIMEZONE_OFFSET_MINUTES)
 
     async function poll() {
       try {
-        const batch = await fetchLogs(sequence.current, controller.signal);
+        const batch = await fetchLogs(token, sequence.current, controller.signal);
         if (stopped) return;
 
         if (batch.reset) setRows([]);
@@ -42,6 +48,11 @@ export function useLogs(timeZoneOffsetMinutes = DEFAULT_TIMEZONE_OFFSET_MINUTES)
         sequence.current = batch.nextSeq;
         setConnectionState("connected");
       } catch (error) {
+        if (!stopped && error instanceof UnauthorizedError) {
+          stopped = true;
+          onUnauthorizedRef.current?.();
+          return;
+        }
         if (!stopped && !(error instanceof DOMException && error.name === "AbortError")) {
           setConnectionState("error");
         }
@@ -56,7 +67,7 @@ export function useLogs(timeZoneOffsetMinutes = DEFAULT_TIMEZONE_OFFSET_MINUTES)
       controller.abort();
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [paused]);
+  }, [paused, token]);
 
   const visibleRows = useMemo<FormattedLogEntry[]>(() => {
     const normalizedQuery = query.trim().toLowerCase();

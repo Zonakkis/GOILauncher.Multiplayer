@@ -17,7 +17,13 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Web
     /// </summary>
     public static class ObservationWeb
     {
-        public static WebApplication Create(IObservationService observation, WebLogTarget logs, int webPort, int gamePort)
+        public static WebApplication Create(
+            IObservationService observation,
+            WebLogTarget logs,
+            ObservationAuthService auth,
+            int webPort,
+            int gamePort,
+            string bindHost = "0.0.0.0")
         {
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions
             {
@@ -26,7 +32,7 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Web
 
             // 内容根必须钉在程序集目录。默认是当前工作目录，那样 `dotnet GOILauncher.Multiplayer.DedicatedServer.dll`
             // 从别的目录启动时 wwwroot 就会找不到，静态资源全部 404。
-            builder.WebHost.UseUrls($"http://0.0.0.0:{webPort}");
+            builder.WebHost.UseUrls($"http://{bindHost}:{webPort}");
 
             // 服务器每 15ms Poll 一次、面板每秒轮询一次，默认的 Information 级请求日志
             // 会往 stdout 刷两行/秒，把真正的业务日志冲没。只压掉 AspNetCore 这一支，
@@ -35,12 +41,13 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Web
 
             builder.Services.AddSingleton(observation);
             builder.Services.AddSingleton(logs);
+            builder.Services.AddSingleton(auth);
 
             var app = builder.Build();
             app.UseDefaultFiles();
             app.UseStaticFiles();
 
-            app.MapObservationApi(observation, logs, gamePort);
+            app.MapObservationApi(observation, logs, auth, gamePort);
             app.MapFallbackToFile("index.html");
             return app;
         }

@@ -897,6 +897,53 @@
   font-size: 11px;
 }
 
+.login-shell {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 20px;
+  background: var(--background);
+}
+
+.login-card {
+  display: flex;
+  width: 100%;
+  max-width: 340px;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px 22px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  box-shadow: 0 12px 32px rgb(var(--shadow-color) / 0.12);
+}
+
+.login-error {
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--destructive) 36%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--destructive) 10%, transparent);
+  color: var(--destructive);
+  font-size: 12px;
+}
+
+.login-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.login-field label {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.login-submit {
+  width: 100%;
+  margin-top: 2px;
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);

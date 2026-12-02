@@ -65,3 +65,12 @@ export interface LogBatchDto {
   nextSeq: number;
   reset: boolean;
 }
+
+export interface LoginRequestDto {
+  username: string;
+  password: string;
+}
+
+export interface LoginResponseDto {
+  token: string;
+}

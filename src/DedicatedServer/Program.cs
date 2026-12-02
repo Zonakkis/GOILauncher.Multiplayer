@@ -64,7 +64,8 @@ namespace GOILauncher.Multiplayer.DedicatedServer
         private static WebApplication StartWeb(IObservationService observation, WebLogTarget logs, int gamePort)
         {
             var webPort = GetWebPort();
-            var app = ObservationWeb.Create(observation, logs, webPort, gamePort);
+            var auth = new ObservationAuthService(GetWebUsername(), GetWebPassword());
+            var app = ObservationWeb.Create(observation, logs, auth, webPort, gamePort);
             var thread = new Thread(() =>
             {
                 try { app.Run(); }
@@ -74,6 +75,18 @@ namespace GOILauncher.Multiplayer.DedicatedServer
             thread.Start();
             Console.WriteLine("[Web] Web UI: http://localhost:" + webPort + "/");
             return app;
+        }
+
+        private static string GetWebUsername()
+        {
+            var raw = Environment.GetEnvironmentVariable("GOI_WEB_USERNAME");
+            return string.IsNullOrWhiteSpace(raw) ? ObservationAuthService.DefaultUsername : raw.Trim();
+        }
+
+        private static string GetWebPassword()
+        {
+            var raw = Environment.GetEnvironmentVariable("GOI_WEB_PASSWORD");
+            return string.IsNullOrEmpty(raw) ? ObservationAuthService.DefaultPassword : raw;
         }
 
         private static int GetWebPort()

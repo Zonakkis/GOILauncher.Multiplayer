@@ -45,7 +45,8 @@ WORKDIR /app
 COPY --from=build /app/publish .
 
 EXPOSE 9027/udp
-# Web UI（ASP.NET Core，端口由 GOI_WEB_PORT 环境变量覆盖，默认 9028）
+# Web UI（ASP.NET Core，端口由 GOI_WEB_PORT 覆盖，默认 9028；
+# 登录凭据由 GOI_WEB_USERNAME / GOI_WEB_PASSWORD 覆盖，默认均为 goi）
 EXPOSE 9028/tcp
 
 ENTRYPOINT ["dotnet", "GOILauncher.Multiplayer.DedicatedServer.dll"]

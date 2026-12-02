@@ -152,11 +152,10 @@ GameStartedEvent / GameRestartedEvent 后一帧
 独立宿主 `DedicatedServer` 提供一个只读观测视图，并与具体呈现层解耦。Unity 内嵌服务端不注册该观测服务，也不开启仅供诊断使用的网络统计；DedicatedServer 通过 `WithServer(enableDiagnostics: true)` 显式启用。
 
 - `DedicatedServer` 是独立服务端进程的组合根，负责游戏 UDP 服务端、Poll 循环、日志、HTTP API 与同源托管的 React 静态资源。`Server` 仍是可复用的业务实现。
-- 端口分别由 `GOI_SERVER_PORT` 和 `GOI_WEB_PORT` 配置。默认值仍为 `9027` 和 `9028`。
-- HTTP 契约位于 `/api/v1`。`GET /api/v1/snapshot` 返回原始状态、LiteNetLib 全局累计流量、房间和连接（不包含聊天记录和客户端 IP）；`GET /api/v1/logs?after={seq}&limit={count}` 返回带游标的日志批次。React 面板直接消费这两个接口。
+- 端口分别由 `GOI_SERVER_PORT` 和 `GOI_WEB_PORT` 配置，默认值分别为 `9027` 和 `9028`；Web UI 登录凭据由 `GOI_WEB_USERNAME` 和 `GOI_WEB_PASSWORD` 配置，默认均为 `goi`。
+- HTTP 契约位于 `/api/v1`。`POST /api/v1/auth/login` 校验凭据并颁发进程内随机 Bearer Token，`POST /api/v1/auth/logout` 注销该 Token；`GET /api/v1/snapshot` 与 `GET /api/v1/logs?after={seq}&limit={count}` 均需携带有效 `Authorization: Bearer <token>`（未认证返回 401）。`snapshot` 返回原始状态、LiteNetLib 全局累计流量、房间和连接（不包含聊天记录和客户端 IP）。React 面板仅在内存中持有 Token（不持久化），每次访问或刷新都要求重新登录。
 - HTTP DTO 与 `ServerObservationSnapshot` 分离，平台输出字符串，时间统一输出 UTC ISO 8601，`maxPlayers = 0` 输出为 `null`。展示格式、时区切换（前端下拉框默认 `UTC+8`）、告警阈值和排序属于前端，不进入观测服务。
 - React 源码位于 `src/DedicatedServer/React`，由 Vite 构建到 `src/DedicatedServer/wwwroot`。开发时可单独启动 Vite 并代理 `/api` 到 ASP.NET；生产构建和容器中不启动 Node，最终仍由同一个 ASP.NET Core 进程提供 API、首页与静态资源。
-- 认证尚未实现，但所有 API 已集中在同一个 `/api/v1` group 下，后续可以在 group 层统一加授权，不需要改观测服务。
 
 - 采集补齐：DedicatedServer 的 `NetManager` 开 `EnableStatistics = true`；`NetworkServerListener` 不再吞掉 `OnNetworkError`（改为 `Warn` 日志 + 发布 `NetworkErrorEvent`，日志不打印客户端 IP），并在 `OnNetworkLatencyUpdate` 发布 `NetworkLatencyUpdatedEvent`；`ClientConnectedEvent` 携带传输层的 `RemoteEndPoint` 仅供 `ObservationService` 内部按 endpoint 归属网络错误，不进入快照、HTTP DTO 或日志。
 - `ObservationService` 是门面：订阅现有服务端事件、在自己的锁下维护展示副本，宿主每轮 `Poll` 后调 `MarkPoll()` 推进存活计数（poll 次数、最大 poll 间隔）并按 150ms 节流刷新目录/名单/流量缓存。每连接流量按 `INetworkServer.SamplePeerTraffic()` 在 Poll 线程拉取（`ConnectedPeerList` 是 LiteNetLib 内部共享缓存，只能当轮复制、不可跨线程持有）；服务器总流量按 `INetworkServer.SampleServerTraffic()` 读取 `NetManager.Statistics`，统计范围是当前这次服务器启动以来的累计值，不是速率。

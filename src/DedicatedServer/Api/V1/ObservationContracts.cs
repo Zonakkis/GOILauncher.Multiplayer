@@ -65,4 +65,11 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Api.V1
         IReadOnlyList<LogEntryDto> Rows,
         long NextSeq,
         bool Reset);
+
+    public sealed record LoginRequestDto(
+        string Username,
+        string Password);
+
+    public sealed record LoginResponseDto(
+        string Token);
 }

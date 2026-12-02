@@ -1,4 +1,6 @@
-import { Activity, ArrowDown, ArrowUp, ChevronDown, Clock3, DoorOpen, Globe, HeartPulse, Network, Package, TriangleAlert, Users } from "lucide-react";
+import { Activity, ArrowDown, ArrowUp, ChevronDown, Clock3, DoorOpen, Globe, HeartPulse, LogOut, Network, Package, TriangleAlert, Users } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TIMEZONE_OPTIONS, type StatusView } from "@/lib/dashboard";
 import { cn } from "@/lib/utils";
 
@@ -6,9 +8,10 @@ interface TopBarProps {
   status: StatusView | null;
   timeZoneOffsetMinutes: number;
   onTimeZoneChange: (offsetMinutes: number) => void;
+  onLogout: () => void;
 }
 
-export function TopBar({ status, timeZoneOffsetMinutes, onTimeZoneChange }: TopBarProps) {
+export function TopBar({ status, timeZoneOffsetMinutes, onTimeZoneChange, onLogout }: TopBarProps) {
   const state = !status?.isRunning ? "stopped" : status.isStalled ? "stalled" : "running";
   const stateText = !status?.isRunning ? "未运行" : status.isStalled ? "疑似卡顿" : "运行中";
 
@@ -76,6 +79,20 @@ export function TopBar({ status, timeZoneOffsetMinutes, onTimeZoneChange }: TopB
           </select>
           <ChevronDown className="timezone-select-chevron" aria-hidden="true" />
         </label>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              onClick={onLogout}
+              aria-label="退出登录"
+            >
+              <LogOut />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>退出登录</TooltipContent>
+        </Tooltip>
       </div>
     </header>
   );
