@@ -32,7 +32,7 @@ namespace GOILauncher.Multiplayer.Core.Network
         public void OnNetworkError(IPEndPoint endPoint, SocketError socketError)
         {
             // Used to swallow everything silently — the one thing diagnostics can't afford.
-            _logger.Warn("Network error from {EndPoint}: {SocketError}.", endPoint, socketError);
+            _logger.Warn("Network error: {SocketError}.", socketError);
             _eventBus.Publish(new NetworkErrorEvent(endPoint, socketError));
         }
 
@@ -56,14 +56,14 @@ namespace GOILauncher.Multiplayer.Core.Network
 
         public void OnPeerConnected(NetPeer peer)
         {
-            _logger.Info($"Client connected: {peer.EndPoint} (ID: {peer.Id})");
+            _logger.Info($"Client connected (ID: {peer.Id})");
             _eventBus.Publish(new ClientConnectedEvent(peer.Id, peer.EndPoint));
         }
 
         public void OnPeerDisconnected(NetPeer peer, DisconnectInfo disconnectInfo)
         {
             var reason = string.Format("({0}){1}", disconnectInfo.SocketErrorCode, disconnectInfo.Reason);
-            _logger.Info($"Client disconnected: {peer.EndPoint} (ID: {peer.Id}), Reason: {reason}");
+            _logger.Info($"Client disconnected (ID: {peer.Id}), Reason: {reason}");
             _eventBus.Publish(new ClientDisconnectedEvent(peer.Id, reason));
         }
     }

@@ -1,5 +1,4 @@
 import type {
-  ChatMessageDto,
   ConnectionDto,
   ObservationSnapshotDto,
   RoomDto,
@@ -11,6 +10,24 @@ export const MIN_LOSS_SAMPLE = 100;
 export const LATENCY_WARN_MS = 150;
 export const LATENCY_BAD_MS = 300;
 export const STALLED_THRESHOLD_MS = 1000;
+export const DEFAULT_TIMEZONE_OFFSET_MINUTES = 8 * 60;
+
+export interface TimeZoneOption {
+  offsetMinutes: number;
+  label: string;
+}
+
+export const TIMEZONE_OPTIONS: readonly TimeZoneOption[] = Array.from(
+  { length: 27 },
+  (_, index) => {
+    const hours = index - 12;
+    const offsetMinutes = hours * 60;
+    return {
+      offsetMinutes,
+      label: formatTimeZoneLabel(offsetMinutes),
+    };
+  },
+);
 
 export type LatencyLevel = "unknown" | "ok" | "warn" | "bad";
 
@@ -20,8 +37,6 @@ export interface StatusView {
   port: number;
   uptime: string;
   startedAt: string;
-  serverNow: string;
-  timeZoneLabel: string;
   pollGapMs: number;
   onlineCount: number;
   roomCount: number;
@@ -58,7 +73,6 @@ export interface ConnectionRowView {
   hasHandshaked: boolean;
   isInGame: boolean;
   platformLabel: string;
-  endPoint: string;
   latencyMs: number | null;
   latency: LatencyLevel;
   latencyText: string;
@@ -76,20 +90,11 @@ export interface ConnectionRowView {
   packetLossPercent: string;
 }
 
-export interface ChatMessageView {
-  key: string;
-  time: string;
-  playerName: string;
-  content: string;
-}
-
 export interface DashboardView {
   status: StatusView;
   rail: RoomItemView[];
   selected: RoomItemView | null;
   connections: ConnectionRowView[];
-  chat: ChatMessageView[];
-  chatEmptyText: string;
 }
 
 export function isStalled(maxPollGapMs: number) {
@@ -147,33 +152,37 @@ export function formatBytes(value: number) {
   return `${(value / (1024 * 1024 * 1024)).toFixed(1)} GiB`;
 }
 
-export function formatTimeZoneOffset(offsetMinutes: number) {
+export function formatTimeZoneLabel(offsetMinutes: number) {
   const sign = offsetMinutes < 0 ? "-" : "+";
   const absolute = Math.abs(offsetMinutes);
-  return `UTC${sign}${pad(Math.floor(absolute / 60))}:${pad(absolute % 60)}`;
+  const hours = Math.floor(absolute / 60);
+  const minutes = absolute % 60;
+  return minutes === 0 ? `UTC${sign}${hours}` : `UTC${sign}${hours}:${pad(minutes)}`;
 }
 
-export function formatClockAtOffset(value: string | null, offsetMinutes: number) {
+export function formatDateTimeAtOffset(value: string | null, offsetMinutes: number) {
   if (!value) return "-";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "-";
   const shifted = new Date(date.getTime() + offsetMinutes * 60_000);
-  return `${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())}:${pad(shifted.getUTCSeconds())}`;
-}
-
-export function formatChatTime(value: string, offsetMinutes: number) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "-";
-  const shifted = new Date(date.getTime() + offsetMinutes * 60_000);
-  return `${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())}:${pad(shifted.getUTCSeconds())}`;
+  const year = shifted.getUTCFullYear();
+  const month = pad(shifted.getUTCMonth() + 1);
+  const day = pad(shifted.getUTCDate());
+  const hours = pad(shifted.getUTCHours());
+  const minutes = pad(shifted.getUTCMinutes());
+  const seconds = pad(shifted.getUTCSeconds());
+  return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
 }
 
 export function capacityText(playerCount: number, maxPlayers: number | null) {
   return `${playerCount}/${maxPlayers && maxPlayers > 0 ? maxPlayers : "∞"}`;
 }
 
-export function buildDashboard(snapshot: ObservationSnapshotDto, requestedRoom: number): DashboardView {
-  const offset = snapshot.server.utcOffsetMinutes;
+export function buildDashboard(
+  snapshot: ObservationSnapshotDto,
+  requestedRoom: number,
+  timeZoneOffsetMinutes = DEFAULT_TIMEZONE_OFFSET_MINUTES,
+): DashboardView {
   const byRoom = groupConnections(snapshot.connections);
   const lobby = snapshot.rooms.find((room) => room.isLobby) ?? null;
   const customRooms = snapshot.rooms
@@ -181,8 +190,8 @@ export function buildDashboard(snapshot: ObservationSnapshotDto, requestedRoom: 
     .sort((left, right) => left.id - right.id);
 
   const rail: RoomItemView[] = [];
-  if (lobby) rail.push(roomItem(lobby, byRoom));
-  for (const room of customRooms) rail.push(roomItem(room, byRoom));
+  if (lobby) rail.push(roomItem(lobby));
+  for (const room of customRooms) rail.push(roomItem(room));
 
   const unassigned = byRoom.get(-1) ?? [];
   if (unassigned.length > 0) {
@@ -221,9 +230,7 @@ export function buildDashboard(snapshot: ObservationSnapshotDto, requestedRoom: 
       isStalled: isStalled(snapshot.server.maxPollGapMs),
       port: snapshot.server.gamePort,
       uptime: formatUptime(snapshot.server.uptimeSeconds),
-      startedAt: formatClockAtOffset(snapshot.server.startedAt, offset),
-      serverNow: formatClockAtOffset(snapshot.generatedAt, offset),
-      timeZoneLabel: formatTimeZoneOffset(offset),
+      startedAt: formatDateTimeAtOffset(snapshot.server.startedAt, timeZoneOffsetMinutes),
       pollGapMs: Math.round(snapshot.server.maxPollGapMs),
       onlineCount: snapshot.connections.length,
       roomCount: snapshot.rooms.length,
@@ -241,12 +248,6 @@ export function buildDashboard(snapshot: ObservationSnapshotDto, requestedRoom: 
     rail,
     selected,
     connections,
-    chat: buildChat(snapshot, selected, offset),
-    chatEmptyText: selected === null
-      ? "服务器未运行。"
-      : selected.isUnassigned
-        ? "未入房的连接没有聊天频道。"
-        : "（本房间暂无聊天）",
   };
 }
 
@@ -261,7 +262,7 @@ function groupConnections(connections: ConnectionDto[]) {
   return grouped;
 }
 
-function roomItem(room: RoomDto, byRoom: Map<number, ConnectionDto[]>): RoomItemView {
+function roomItem(room: RoomDto): RoomItemView {
   const actual = room.playerCount;
   return {
     id: room.id,
@@ -288,7 +289,6 @@ function connectionRow(connection: ConnectionDto): ConnectionRowView {
     hasHandshaked: connection.hasHandshaked,
     isInGame: connection.isInGame,
     platformLabel: connection.hasHandshaked ? platformLabel(connection.platform) : "",
-    endPoint: connection.endPoint || "-",
     latencyMs: connection.latencyMs,
     latency: classifyLatency(connection.latencyMs),
     latencyText: connection.latencyMs === null ? "-" : `${connection.latencyMs} ms`,
@@ -305,21 +305,6 @@ function connectionRow(connection: ConnectionDto): ConnectionRowView {
     packetLoss: traffic ? String(traffic.packetLoss) : "-",
     packetLossPercent: traffic ? `${traffic.packetLossPercent}%` : "-",
   };
-}
-
-function buildChat(
-  snapshot: ObservationSnapshotDto,
-  selected: RoomItemView | null,
-  offsetMinutes: number,
-): ChatMessageView[] {
-  if (!selected || selected.isUnassigned) return [];
-  const messages: ChatMessageDto[] = snapshot.chat[String(selected.id)] ?? [];
-  return messages.slice(-200).map((message, index) => ({
-    key: `${message.timestamp}-${message.playerId}-${index}`,
-    time: formatChatTime(message.timestamp, offsetMinutes),
-    playerName: message.playerName || "？",
-    content: message.content || "",
-  }));
 }
 
 function pad(value: number) {

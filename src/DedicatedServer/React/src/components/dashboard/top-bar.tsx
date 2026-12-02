@@ -1,13 +1,14 @@
-import { Activity, ArrowDown, ArrowUp, Clock3, DoorOpen, HeartPulse, Network, Package, TriangleAlert, Users } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import type { StatusView } from "@/lib/dashboard";
+import { Activity, ArrowDown, ArrowUp, ChevronDown, Clock3, DoorOpen, Globe, HeartPulse, Network, Package, TriangleAlert, Users } from "lucide-react";
+import { TIMEZONE_OPTIONS, type StatusView } from "@/lib/dashboard";
 import { cn } from "@/lib/utils";
 
 interface TopBarProps {
   status: StatusView | null;
+  timeZoneOffsetMinutes: number;
+  onTimeZoneChange: (offsetMinutes: number) => void;
 }
 
-export function TopBar({ status }: TopBarProps) {
+export function TopBar({ status, timeZoneOffsetMinutes, onTimeZoneChange }: TopBarProps) {
   const state = !status?.isRunning ? "stopped" : status.isStalled ? "stalled" : "running";
   const stateText = !status?.isRunning ? "未运行" : status.isStalled ? "疑似卡顿" : "运行中";
 
@@ -59,10 +60,22 @@ export function TopBar({ status }: TopBarProps) {
       </div>
 
       <div className="top-bar-meta">
-        <Badge variant="outline">只读</Badge>
-        <span title="所有时间均为服务器本地时间">
-          {status ? `${status.serverNow} · ${status.timeZoneLabel}` : "--:--:--"}
-        </span>
+        <label className="timezone-select-wrap" title="切换显示时区">
+          <Globe className="timezone-select-icon" aria-hidden="true" />
+          <select
+            className="timezone-select"
+            aria-label="显示时区"
+            value={timeZoneOffsetMinutes}
+            onChange={(event) => onTimeZoneChange(Number(event.target.value))}
+          >
+            {TIMEZONE_OPTIONS.map((option) => (
+              <option key={option.offsetMinutes} value={option.offsetMinutes}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <ChevronDown className="timezone-select-chevron" aria-hidden="true" />
+        </label>
       </div>
     </header>
   );

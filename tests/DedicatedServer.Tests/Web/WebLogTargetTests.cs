@@ -1,4 +1,6 @@
+using System;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using FluentAssertions;
 using GOILauncher.Multiplayer.DedicatedServer.Web;
@@ -30,6 +32,8 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Tests.Web
             rows.Select(row => row.Seq).Should().OnlyHaveUniqueItems();
             rows.Last().Seq.Should().Be(nextSeq);
             rows.First().Seq.Should().Be(nextSeq - 299);
+            rows.First().Timestamp.Offset.Should().Be(TimeSpan.Zero);
+            Regex.IsMatch(rows.First().Time, @"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$").Should().BeTrue();
         }
     }
 }

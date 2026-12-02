@@ -1,7 +1,5 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
-using GOILauncher.Multiplayer.Core.Data.Constants;
 using GOILauncher.Multiplayer.Server.Services;
 
 namespace GOILauncher.Multiplayer.DedicatedServer.Api.V1
@@ -15,18 +13,9 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Api.V1
             int gamePort,
             DateTimeOffset generatedAt)
         {
-            var utcOffset = TimeZoneInfo.Local.GetUtcOffset(generatedAt.UtcDateTime);
-            var chat = new Dictionary<int, IReadOnlyList<ChatMessageDto>>
-            {
-                [RoomConstants.LobbyId] = MapChat(snapshot.LobbyChat)
-            };
-
-            foreach (var room in snapshot.RoomChat)
-                chat[room.Key] = MapChat(room.Value);
-
             return new ObservationSnapshotDto(
                 SchemaVersion,
-                generatedAt,
+                generatedAt.ToUniversalTime(),
                 new ServerStatusDto(
                     snapshot.IsRunning,
                     ToDateTimeOffset(snapshot.StartedAt),
@@ -34,8 +23,7 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Api.V1
                     snapshot.PollCount,
                     (long)snapshot.MaxPollGap.TotalMilliseconds,
                     snapshot.UnattributedNetworkErrors,
-                    gamePort,
-                    (int)utcOffset.TotalMinutes),
+                    gamePort),
                 MapTraffic(snapshot.Traffic),
                 snapshot.Rooms
                     .OrderBy(room => room.Info.Id)
@@ -44,8 +32,7 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Api.V1
                 snapshot.Connections
                     .OrderBy(connection => connection.PlayerId)
                     .Select(MapConnection)
-                    .ToList(),
-                chat);
+                    .ToList());
         }
 
         private static RoomDto MapRoom(RoomObservation room)
@@ -71,7 +58,6 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Api.V1
                 connection.HasHandshaked,
                 connection.IsInGame,
                 connection.RoomId >= 0 ? connection.RoomId : (int?)null,
-                string.IsNullOrEmpty(connection.EndPoint) ? null : connection.EndPoint,
                 connection.LatencyMilliseconds,
                 MapTraffic(connection.Statistics),
                 connection.NetworkErrorCount);
@@ -92,20 +78,9 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Api.V1
                 traffic.PacketLossPercent);
         }
 
-        private static IReadOnlyList<ChatMessageDto> MapChat(IEnumerable<ChatMessageObservation> messages)
-        {
-            return messages
-                .Select(message => new ChatMessageDto(
-                    DateTimeOffset.FromUnixTimeSeconds(message.Timestamp),
-                    message.PlayerId,
-                    message.PlayerName,
-                    message.Content))
-                .ToList();
-        }
-
         private static DateTimeOffset? ToDateTimeOffset(DateTime? value)
         {
-            return value.HasValue ? new DateTimeOffset(value.Value) : (DateTimeOffset?)null;
+            return value.HasValue ? new DateTimeOffset(value.Value).ToUniversalTime() : (DateTimeOffset?)null;
         }
     }
 }

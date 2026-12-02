@@ -62,7 +62,6 @@ export function ConnectionPanel({ selected, connections, isRunning }: Connection
             <span>状态</span>
             <span>玩家</span>
             <span>平台</span>
-            <span>端点</span>
             <span className="align-right">延迟</span>
             <span className="align-right">丢包</span>
             <span className="align-right">错误</span>
@@ -102,7 +101,6 @@ export function ConnectionPanel({ selected, connections, isRunning }: Connection
                       {connection.displayName}<small>#{connection.playerId}</small>
                     </span>
                     <span className="muted-cell">{connection.platformLabel}</span>
-                    <span className="endpoint-cell" title={connection.endPoint}>{connection.endPoint}</span>
                     <span className={cn("number-cell", `latency-${connection.latency}`)}>{connection.latencyText}</span>
                     <span className={cn("loss-cell", connection.lossWarn && "loss-warn")}>
                       {connection.lossPercent !== null ? (
@@ -120,7 +118,6 @@ export function ConnectionPanel({ selected, connections, isRunning }: Connection
                 <CollapsibleContent className="connection-details">
                   <dl>
                     <dt>玩家 ID</dt><dd>{connection.playerId}</dd>
-                    <dt>端到端</dt><dd>{connection.endPoint}</dd>
                     <dt>延迟</dt><dd>{connection.latencyText}</dd>
                     <dt>发包 / 收包</dt><dd>{connection.packetsSent} / {connection.packetsReceived}</dd>
                     <dt>发送 / 接收字节</dt><dd>{connection.bytesSent} B / {connection.bytesReceived} B</dd>

@@ -4,12 +4,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { LogEntryDto } from "@/api/contracts";
-import type { LogLevel } from "@/hooks/use-logs";
+import type { FormattedLogEntry, LogLevel } from "@/hooks/use-logs";
 import { cn } from "@/lib/utils";
 
 interface LogPanelProps {
-  rows: LogEntryDto[];
+  rows: FormattedLogEntry[];
   hiddenCount: number;
   totalCount: number;
   paused: boolean;
@@ -107,7 +106,7 @@ export function LogPanel({
       >
         {rows.map((row) => (
           <div key={row.seq} className={cn("log-line", `log-level-${row.level.toLowerCase()}`)}>
-            <span className="log-time">{row.time}</span>
+            <span className="log-time">{row.displayTime}</span>
             <span className="log-message"><span>{row.logger}</span>{row.message}</span>
           </div>
         ))}

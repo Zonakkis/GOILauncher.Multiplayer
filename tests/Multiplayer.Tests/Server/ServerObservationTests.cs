@@ -17,7 +17,7 @@ namespace GOILauncher.Multiplayer.Tests.Server
 {
     /// <summary>
     /// The observation facade: a read-only view assembled from server events (Poll thread) and
-    /// frozen snapshots (any thread), with chat stored per room and expiring with it.
+    /// frozen snapshots (any thread).
     /// </summary>
     [TestFixture]
     public class ServerObservationTests
@@ -30,7 +30,6 @@ namespace GOILauncher.Multiplayer.Tests.Server
             public readonly PlayerService Players;
             public readonly RoomService Rooms;
             public readonly ObservationService Observation;
-            private readonly ChatService _chat;
             public DateTime Now = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
             private uint _requestId;
 
@@ -38,10 +37,9 @@ namespace GOILauncher.Multiplayer.Tests.Server
             {
                 Players = new PlayerService(Dispatcher, Events);
                 Rooms = new RoomService(Players, Network, Dispatcher, Events, new Mock<ILogger<RoomService>>().Object);
-                _chat = new ChatService(Rooms, Players, Network, Dispatcher, Events);
                 Observation = new ObservationService(Players, Rooms, Network, Events,
                     new Mock<ILogger<ObservationService>>().Object, () => Now);
-                foreach (var module in new IStartable[] { Players, Rooms, _chat, Observation }) module.Start();
+                foreach (var module in new IStartable[] { Players, Rooms, Observation }) module.Start();
                 Network.IsRunning = true;
             }
 
@@ -67,11 +65,6 @@ namespace GOILauncher.Multiplayer.Tests.Server
                     Name = name, MaxPlayers = 0, PasswordChange = RoomPasswordChange.Remove
                 }, id);
                 return Member(id).RoomId;
-            }
-
-            public void Say(int id, string text)
-            {
-                Dispatcher.Receive(new C2SChatMessagePacket { MembershipId = Member(id).Id, Content = text, Timestamp = 0 }, id);
             }
 
             public void ObservationMarkPoll() { Observation.MarkPoll(); }
@@ -103,7 +96,6 @@ namespace GOILauncher.Multiplayer.Tests.Server
             conn.PlayerId.Should().Be(1);
             conn.Name.Should().Be("p1");
             conn.HasHandshaked.Should().BeTrue();
-            conn.EndPoint.Should().Be("127.0.0.1:5001");
             conn.LatencyMilliseconds.Should().Be(42);
             conn.Statistics.Should().NotBeNull();
             conn.Statistics.BytesReceived.Should().Be(3200);
@@ -139,7 +131,6 @@ namespace GOILauncher.Multiplayer.Tests.Server
             conn.PlayerId.Should().Be(7);
             conn.HasHandshaked.Should().BeFalse();
             conn.Name.Should().BeNull();
-            conn.EndPoint.Should().Be("127.0.0.1:6007");
         }
 
         [Test]
@@ -159,67 +150,6 @@ namespace GOILauncher.Multiplayer.Tests.Server
             h.Events.Publish(new NetworkErrorEvent(new IPEndPoint(IPAddress.Any, 9), System.Net.Sockets.SocketError.SocketError));
 
             h.Snapshot().UnattributedNetworkErrors.Should().Be(1);
-        }
-
-        [Test]
-        public void ChatInLobby_SurfacedAsLobbyHistory()
-        {
-            var h = new Harness();
-            h.Connect(1);
-            h.Say(1, "hello");
-
-            var msg = h.Snapshot().LobbyChat.Single();
-
-            msg.PlayerName.Should().Be("p1");
-            msg.Content.Should().Be("hello");
-        }
-
-        [Test]
-        public void ChatIsGroupedByRoom_AndRoomChatExcludesLobby()
-        {
-            var h = new Harness();
-            h.Connect(1);
-            h.Say(1, "in lobby");
-            var roomId = h.CreateRoom(1);
-            h.Say(1, "in room");
-
-            var snap = h.Snapshot();
-
-            roomId.Should().NotBe(0);
-            snap.LobbyChat.Select(m => m.Content).Should().Equal("in lobby");
-            snap.RoomChat[roomId].Select(m => m.Content).Should().Equal("in room");
-        }
-
-        [Test]
-        public void Chat_DisappearsWithItsRoom_WhenTheLastMemberLeaves()
-        {
-            var h = new Harness();
-            h.Connect(1);
-            var roomId = h.CreateRoom(1);
-            h.Say(1, "bye bye");
-            h.Snapshot().RoomChat.ContainsKey(roomId).Should().BeTrue();
-
-            h.Events.Publish(new ClientDisconnectedEvent(1, "closed"));
-            h.Now = h.Now.AddSeconds(1); // clear the cache-refresh throttle so the directory is rebuilt
-
-            var snap = h.Snapshot();
-            snap.RoomChat.ContainsKey(roomId).Should().BeFalse();
-            snap.Connections.Should().BeEmpty();
-        }
-
-        [Test]
-        public void Chat_ExpiresOnceOlderThanRetention()
-        {
-            var h = new Harness();
-            h.Connect(1);
-            h.CreateRoom(1);
-            h.Say(1, "stale");
-            h.Snapshot().RoomChat.Values.Sum(r => r.Count).Should().Be(1);
-
-            // Jump well past the retention window; the message's (real-time) timestamp is now old.
-            h.Now = DateTime.Now.AddDays(2);
-
-            h.Snapshot().RoomChat.Values.Sum(r => r.Count).Should().Be(0);
         }
 
         [Test]
@@ -243,14 +173,12 @@ namespace GOILauncher.Multiplayer.Tests.Server
         {
             var h = new Harness();
             h.Connect(1);
-            h.Say(1, "x");
             h.Snapshot().Connections.Should().NotBeEmpty();
 
             h.Events.Publish(new ServerStoppedEvent());
 
             var snap = h.Peek();
             snap.Connections.Should().BeEmpty();
-            snap.LobbyChat.Should().BeEmpty();
             snap.PollCount.Should().Be(0);
             snap.Traffic.BytesSent.Should().Be(0);
             snap.Traffic.BytesReceived.Should().Be(0);

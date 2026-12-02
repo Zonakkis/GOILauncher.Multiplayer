@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Text.Json;
@@ -33,7 +32,6 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Tests.Api.V1
                         Platform.PC,
                         true,
                         -1,
-                        "127.0.0.1:9027",
                         null,
                         new TrafficObservation(120, 118, 4800, 4600, 2, 1),
                         1,
@@ -42,12 +40,7 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Tests.Api.V1
                 new ReadOnlyCollection<RoomObservation>(new[]
                 {
                     new RoomObservation(new RoomInfo(3, "room", true, 0, 1, 7), "player")
-                }),
-                new ReadOnlyCollection<ChatMessageObservation>(new[]
-                {
-                    new ChatMessageObservation(1_700_000_000, 7, "player", "hello")
-                }),
-                new Dictionary<int, ReadOnlyCollection<ChatMessageObservation>>());
+                }));
 
             var generatedAt = new DateTimeOffset(2026, 9, 21, 1, 2, 4, TimeSpan.Zero);
             var dto = ObservationContractMapper.Map(snapshot, 9027, generatedAt);
@@ -55,8 +48,7 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Tests.Api.V1
             dto.SchemaVersion.Should().Be(1);
             dto.GeneratedAt.Should().Be(generatedAt);
             dto.Server.GamePort.Should().Be(9027);
-            dto.Server.UtcOffsetMinutes.Should().Be(
-                (int)TimeZoneInfo.Local.GetUtcOffset(generatedAt.UtcDateTime).TotalMinutes);
+            dto.Server.StartedAt.Should().Be(new DateTimeOffset(2026, 9, 21, 1, 2, 3, TimeSpan.Zero));
             dto.Traffic.PacketsSent.Should().Be(400);
             dto.Traffic.PacketsReceived.Should().Be(300);
             dto.Traffic.BytesSent.Should().Be(16000);
@@ -67,11 +59,10 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Tests.Api.V1
             dto.Connections.Single().RoomId.Should().BeNull();
             dto.Connections.Single().Platform.Should().Be("PC");
             dto.Connections.Single().Traffic.PacketLossPercent.Should().Be(1);
-            dto.Chat[0].Single().Content.Should().Be("hello");
         }
 
         [Test]
-        public void Map_SerializesWithWebFriendlyJsonShape()
+        public void Map_SerializesWithWebFriendlyJsonShapeWithoutChatOrEndPoint()
         {
             var snapshot = new ServerObservationSnapshot(
                 false,
@@ -82,9 +73,7 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Tests.Api.V1
                 0,
                 TrafficObservation.Empty,
                 new ReadOnlyCollection<ConnectionObservation>(Array.Empty<ConnectionObservation>()),
-                new ReadOnlyCollection<RoomObservation>(Array.Empty<RoomObservation>()),
-                new ReadOnlyCollection<ChatMessageObservation>(Array.Empty<ChatMessageObservation>()),
-                new Dictionary<int, ReadOnlyCollection<ChatMessageObservation>>());
+                new ReadOnlyCollection<RoomObservation>(Array.Empty<RoomObservation>()));
 
             var json = JsonSerializer.Serialize(
                 ObservationContractMapper.Map(snapshot, 9027, DateTimeOffset.UnixEpoch),
@@ -92,9 +81,10 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Tests.Api.V1
 
             json.Should().Contain("\"schemaVersion\":1");
             json.Should().Contain("\"generatedAt\":\"1970-01-01T00:00:00+00:00\"");
-            json.Should().Contain("\"utcOffsetMinutes\":");
             json.Should().Contain("\"traffic\":{\"packetsSent\":0");
-            json.Should().Contain("\"chat\":{\"0\":[]}");
+            json.Should().NotContain("\"chat\"");
+            json.Should().NotContain("\"endPoint\"");
+            json.Should().NotContain("\"utcOffsetMinutes\"");
         }
     }
 }

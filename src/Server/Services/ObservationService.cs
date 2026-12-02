@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using Autofac;
-using GOILauncher.Multiplayer.Core.Data.Constants;
 using GOILauncher.Multiplayer.Core.Data.Models;
 using GOILauncher.Multiplayer.Core.Event;
 using GOILauncher.Multiplayer.Core.Log;
@@ -26,6 +25,8 @@ namespace GOILauncher.Multiplayer.Server.Services
     {
         private sealed class ConnState
         {
+            // Retained internally only to attribute LiteNetLib socket errors (keyed by endpoint)
+            // back to a live connection; never exposed in snapshots or logs.
             public string EndPoint = string.Empty;
             public int? LatencyMilliseconds;
             public int NetworkErrorCount;
@@ -43,7 +44,6 @@ namespace GOILauncher.Multiplayer.Server.Services
 
         private readonly object _gate = new object();
         private readonly Dictionary<int, ConnState> _connections = new Dictionary<int, ConnState>();
-        private readonly ObservationChatLog _chatLog = new ObservationChatLog();
 
         private List<ConnectionObservation> _cachedConnections = new List<ConnectionObservation>();
         private List<RoomObservation> _cachedRooms = new List<RoomObservation>();
@@ -79,7 +79,6 @@ namespace GOILauncher.Multiplayer.Server.Services
             _events.Subscribe<ClientHandshakeEvent>(OnHandshake);
             _events.Subscribe<NetworkLatencyUpdatedEvent>(OnLatency);
             _events.Subscribe<NetworkErrorEvent>(OnNetworkError);
-            _events.Subscribe<ChatRelayedEvent>(OnChat);
             _events.Subscribe<ServerStoppedEvent>(e => Reset());
         }
 
@@ -111,7 +110,6 @@ namespace GOILauncher.Multiplayer.Server.Services
                 var now = _clock();
                 lock (_gate)
                 {
-                    _chatLog.Prune(now, new HashSet<int>(_cachedRooms.Select(r => r.Info.Id)));
                     return new ServerObservationSnapshot(
                         _network.IsRunning,
                         _startedAt,
@@ -121,9 +119,7 @@ namespace GOILauncher.Multiplayer.Server.Services
                         _unattributedErrors,
                         _cachedTraffic,
                         new ReadOnlyCollection<ConnectionObservation>(_cachedConnections.ToList()),
-                        new ReadOnlyCollection<RoomObservation>(_cachedRooms.ToList()),
-                        new ReadOnlyCollection<ChatMessageObservation>(_chatLog.For(RoomConstants.LobbyId).ToList()),
-                        _chatLog.ByRoomExcept(RoomConstants.LobbyId));
+                        new ReadOnlyCollection<RoomObservation>(_cachedRooms.ToList()));
                 }
             }
         }
@@ -167,7 +163,6 @@ namespace GOILauncher.Multiplayer.Server.Services
                     player != null ? player.Platform : default(Platform),
                     player != null && player.IsInGame,
                     roomId,
-                    state != null ? state.EndPoint : string.Empty,
                     state != null ? state.LatencyMilliseconds : (int?)null,
                     stats,
                     state != null ? state.NetworkErrorCount : 0,
@@ -241,22 +236,16 @@ namespace GOILauncher.Multiplayer.Server.Services
                 if (!matched)
                 {
                     _unattributedErrors++;
-                    _logger.Warn("Unattributed network error from {EndPoint}: {SocketError}.", e.EndPoint, e.SocketError);
+                    _logger.Warn("Unattributed network error: {SocketError}.", e.SocketError);
                 }
             }
-        }
-
-        private void OnChat(ChatRelayedEvent e)
-        {
-            lock (_gate)
-                _chatLog.Record(e.RoomId, new ChatMessageObservation(e.Timestamp, e.PlayerId, e.PlayerName, e.Content));
         }
 
         private void Reset()
         {
             lock (_gate)
             {
-                _connections.Clear(); _chatLog.Clear();
+                _connections.Clear();
                 _cachedConnections = new List<ConnectionObservation>();
                 _cachedRooms = new List<RoomObservation>();
                 _cachedTraffic = TrafficObservation.Empty;

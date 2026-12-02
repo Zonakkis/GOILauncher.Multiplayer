@@ -7,7 +7,6 @@ export interface ObservationSnapshotDto {
   traffic: TrafficDto;
   rooms: RoomDto[];
   connections: ConnectionDto[];
-  chat: Record<string, ChatMessageDto[]>;
 }
 
 export interface ServerStatusDto {
@@ -18,7 +17,6 @@ export interface ServerStatusDto {
   maxPollGapMs: number;
   unattributedNetworkErrors: number;
   gamePort: number;
-  utcOffsetMinutes: number;
 }
 
 export interface RoomDto {
@@ -39,7 +37,6 @@ export interface ConnectionDto {
   hasHandshaked: boolean;
   isInGame: boolean;
   roomId: number | null;
-  endPoint: string | null;
   latencyMs: number | null;
   traffic: TrafficDto | null;
   networkErrorCount: number;
@@ -52,13 +49,6 @@ export interface TrafficDto {
   bytesReceived: number;
   packetLoss: number;
   packetLossPercent: number;
-}
-
-export interface ChatMessageDto {
-  timestamp: string;
-  playerId: number;
-  playerName: string | null;
-  content: string | null;
 }
 
 export interface LogEntryDto {

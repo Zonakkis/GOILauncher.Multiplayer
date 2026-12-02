@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { ObservationSnapshotDto } from "@/api/contracts";
 import {
+  DEFAULT_TIMEZONE_OFFSET_MINUTES,
+  TIMEZONE_OPTIONS,
   buildDashboard,
   capacityText,
   classifyLatency,
-  formatClockAtOffset,
   formatBytes,
   formatCount,
-  formatTimeZoneOffset,
+  formatDateTimeAtOffset,
+  formatTimeZoneLabel,
   formatUptime,
   isLossWarn,
   lossPercent,
@@ -25,7 +27,6 @@ function snapshot(): ObservationSnapshotDto {
       maxPollGapMs: 17,
       unattributedNetworkErrors: 1,
       gamePort: 9027,
-      utcOffsetMinutes: 480,
     },
     traffic: {
       packetsSent: 400,
@@ -41,14 +42,10 @@ function snapshot(): ObservationSnapshotDto {
       { id: 2, name: "room-a", isLobby: false, hasPassword: true, playerCount: 0, maxPlayers: 0, ownerPlayerId: null, ownerName: null },
     ],
     connections: [
-      { playerId: 2, name: "b", platform: "PC", hasHandshaked: true, isInGame: true, roomId: 3, endPoint: "127.0.0.1:2", latencyMs: 301, traffic: { packetsSent: 100, packetsReceived: 98, bytesSent: 1, bytesReceived: 1, packetLoss: 2, packetLossPercent: 2 }, networkErrorCount: 1 },
-      { playerId: 1, name: "a", platform: "Android", hasHandshaked: true, isInGame: false, roomId: 0, endPoint: "127.0.0.1:1", latencyMs: 20, traffic: null, networkErrorCount: 0 },
-      { playerId: 3, name: null, platform: null, hasHandshaked: false, isInGame: false, roomId: null, endPoint: null, latencyMs: null, traffic: null, networkErrorCount: 0 },
+      { playerId: 2, name: "b", platform: "PC", hasHandshaked: true, isInGame: true, roomId: 3, latencyMs: 301, traffic: { packetsSent: 100, packetsReceived: 98, bytesSent: 1, bytesReceived: 1, packetLoss: 2, packetLossPercent: 2 }, networkErrorCount: 1 },
+      { playerId: 1, name: "a", platform: "Android", hasHandshaked: true, isInGame: false, roomId: 0, latencyMs: 20, traffic: null, networkErrorCount: 0 },
+      { playerId: 3, name: null, platform: null, hasHandshaked: false, isInGame: false, roomId: null, latencyMs: null, traffic: null, networkErrorCount: 0 },
     ],
-    chat: {
-      "0": [{ timestamp: "2026-09-21T04:59:00Z", playerId: 1, playerName: "a", content: "hello" }],
-      "3": [],
-    },
   };
 }
 
@@ -64,24 +61,28 @@ describe("dashboard rules", () => {
     expect(isLossWarn(1.01)).toBe(true);
   });
 
-  it("formats server-local values", () => {
+  it("formats values and timestamps at the selected timezone", () => {
+    expect(DEFAULT_TIMEZONE_OFFSET_MINUTES).toBe(480);
+    expect(TIMEZONE_OPTIONS.some((option) => option.offsetMinutes === 480 && option.label === "UTC+8")).toBe(true);
     expect(formatUptime(93_784)).toBe("26:03:04");
     expect(formatCount(1_234_567)).toBe("1.2M");
     expect(formatBytes(999)).toBe("999 B");
     expect(formatBytes(1536)).toBe("1.5 KiB");
     expect(formatBytes(2 * 1024 * 1024)).toBe("2.0 MiB");
     expect(capacityText(2, null)).toBe("2/∞");
-    expect(formatTimeZoneOffset(480)).toBe("UTC+08:00");
-    expect(formatClockAtOffset("2026-09-21T05:00:00Z", 480)).toBe("13:00:00");
+    expect(formatTimeZoneLabel(480)).toBe("UTC+8");
+    expect(formatTimeZoneLabel(0)).toBe("UTC+0");
+    expect(formatTimeZoneLabel(-300)).toBe("UTC-5");
+    expect(formatDateTimeAtOffset("2026-09-21T20:00:00Z", 480)).toBe("2026-09-22 04:00:00");
+    expect(formatDateTimeAtOffset("2026-09-21T05:00:00Z", 0)).toBe("2026-09-21 05:00:00");
   });
 
   it("orders rooms and falls back to lobby", () => {
     const view = buildDashboard(snapshot(), 999);
     expect(view.rail.map((room) => room.id)).toEqual([0, 2, 3, -1]);
     expect(view.selected?.id).toBe(0);
-    expect(view.chat[0]?.time).toBe("12:59:00");
     expect(view.status.totalErrors).toBe(2);
-    expect(view.status.serverNow).toBe("13:00:00");
+    expect(view.status.startedAt).toBe("2026-09-21 12:00:00");
     expect(view.status.traffic.bytesSent).toBe("15.6 KiB");
     expect(view.status.traffic.totalPackets).toBe("700");
   });

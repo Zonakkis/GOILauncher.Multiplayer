@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
 import { fetchSnapshot } from "@/api/client";
-import { ChatPanel } from "@/components/dashboard/chat-panel";
 import { ConnectionPanel } from "@/components/dashboard/connection-panel";
 import { LogPanel } from "@/components/dashboard/log-panel";
 import { OfflineBanner } from "@/components/dashboard/offline-banner";
@@ -9,11 +8,13 @@ import { RoomRail } from "@/components/dashboard/room-rail";
 import { TopBar } from "@/components/dashboard/top-bar";
 import { useLogs } from "@/hooks/use-logs";
 import { useRoomSelection } from "@/hooks/use-room-selection";
+import { useTimezone } from "@/hooks/use-timezone";
 import { buildDashboard } from "@/lib/dashboard";
 
 export default function App() {
   const { roomId, selectRoom } = useRoomSelection();
-  const logs = useLogs();
+  const { offsetMinutes, selectOffset } = useTimezone();
+  const logs = useLogs(offsetMinutes);
 
   const snapshotQuery = useQuery({
     queryKey: ["observation-snapshot"],
@@ -22,13 +23,19 @@ export default function App() {
     retry: 1,
   });
 
-  const dashboard = snapshotQuery.data ? buildDashboard(snapshotQuery.data, roomId) : null;
+  const dashboard = snapshotQuery.data
+    ? buildDashboard(snapshotQuery.data, roomId, offsetMinutes)
+    : null;
 
   return (
     <>
       {snapshotQuery.isError ? <OfflineBanner /> : null}
       <div className="app-shell">
-        <TopBar status={dashboard?.status ?? null} />
+        <TopBar
+          status={dashboard?.status ?? null}
+          timeZoneOffsetMinutes={offsetMinutes}
+          onTimeZoneChange={selectOffset}
+        />
         <RoomRail rooms={dashboard?.rail ?? []} onSelect={selectRoom} />
 
         <main className="dashboard-main">
@@ -38,20 +45,11 @@ export default function App() {
               <span>{snapshotQuery.isError ? "等待服务器恢复…" : "正在载入观测快照…"}</span>
             </div>
           ) : (
-            <>
-              <ConnectionPanel
-                selected={dashboard?.selected ?? null}
-                connections={dashboard?.connections ?? []}
-                isRunning={snapshotQuery.data.server.isRunning}
-              />
-              {dashboard?.selected ? (
-                <ChatPanel
-                  selectedRoomId={dashboard.selected.id}
-                  messages={dashboard.chat}
-                  emptyText={dashboard.chatEmptyText}
-                />
-              ) : null}
-            </>
+            <ConnectionPanel
+              selected={dashboard?.selected ?? null}
+              connections={dashboard?.connections ?? []}
+              isRunning={snapshotQuery.data.server.isRunning}
+            />
           )}
         </main>
 

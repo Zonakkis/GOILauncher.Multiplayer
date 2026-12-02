@@ -13,8 +13,7 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Api.V1
         ServerStatusDto Server,
         TrafficDto Traffic,
         IReadOnlyList<RoomDto> Rooms,
-        IReadOnlyList<ConnectionDto> Connections,
-        IReadOnlyDictionary<int, IReadOnlyList<ChatMessageDto>> Chat);
+        IReadOnlyList<ConnectionDto> Connections);
 
     public sealed record ServerStatusDto(
         bool IsRunning,
@@ -23,8 +22,7 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Api.V1
         long PollCount,
         long MaxPollGapMs,
         int UnattributedNetworkErrors,
-        int GamePort,
-        int UtcOffsetMinutes);
+        int GamePort);
 
     public sealed record RoomDto(
         int Id,
@@ -43,7 +41,6 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Api.V1
         bool HasHandshaked,
         bool IsInGame,
         int? RoomId,
-        string EndPoint,
         int? LatencyMs,
         TrafficDto Traffic,
         int NetworkErrorCount);
@@ -55,12 +52,6 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Api.V1
         long BytesReceived,
         long PacketLoss,
         long PacketLossPercent);
-
-    public sealed record ChatMessageDto(
-        DateTimeOffset Timestamp,
-        int PlayerId,
-        string PlayerName,
-        string Content);
 
     public sealed record LogEntryDto(
         long Seq,

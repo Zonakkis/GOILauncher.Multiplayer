@@ -11,7 +11,7 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Web
     /// <summary>
     /// 内存环形日志 Target：与 stdout 的 ConsoleTarget 并存（NLog 允许同一 rule 挂多个 target），
     /// Web UI 通过 /api/v1/logs?after=seq 增量拉取。
-    /// 行格式约定为 "HH:mm:ss|LEVEL|logger|消息"，拆列时只切前三个分隔符，消息里的竖线保持原样。
+    /// 行格式约定为 "yyyy-MM-dd HH:mm:ss|LEVEL|logger|消息"，拆列时只切前三个分隔符，消息里的竖线保持原样。
     /// NLog 6 下必须继承 TargetWithLayout（Layout 属性在其上），重写同步 Write 并在结尾发 continuation。
     /// </summary>
     public sealed class WebLogTarget : TargetWithLayout
@@ -34,7 +34,7 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Web
 
         public WebLogTarget()
         {
-            Layout = @"${date:format=HH\:mm\:ss}|${level:uppercase=true}|${logger:shortName=true}|${message}";
+            Layout = @"${date:format=yyyy-MM-dd HH\:mm\:ss}|${level:uppercase=true}|${logger:shortName=true}|${message}";
         }
 
         /// <summary>把本 Target 挂进 NLog 全局配置（与 CoreManager 对 ConsoleTarget 的做法同构）。</summary>
@@ -87,7 +87,7 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Web
         protected override void Write(AsyncLogEventInfo logEvent)
         {
             var rendered = Layout.Render(logEvent.LogEvent);
-            var entry = new Entry { Timestamp = new DateTimeOffset(logEvent.LogEvent.TimeStamp) };
+            var entry = new Entry { Timestamp = new DateTimeOffset(logEvent.LogEvent.TimeStamp).ToUniversalTime() };
             var parts = rendered.Split(new[] { '|' }, 4);
             entry.Time = parts.Length > 0 ? parts[0] : string.Empty;
             entry.Level = parts.Length > 1 ? parts[1] : string.Empty;

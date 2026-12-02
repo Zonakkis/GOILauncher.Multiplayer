@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using GOILauncher.Multiplayer.Core.Data.Models;
 
@@ -41,7 +40,6 @@ namespace GOILauncher.Multiplayer.Server.Services
         public bool IsInGame { get; }
         /// <summary>当前房间 Id；-1 表示尚未入房（握手中/房间表查不到）。</summary>
         public int RoomId { get; }
-        public string EndPoint { get; }
         /// <summary>Null until LiteNetLib reports a first latency sample.</summary>
         public int? LatencyMilliseconds { get; }
         public TrafficObservation Statistics { get; }
@@ -49,11 +47,11 @@ namespace GOILauncher.Multiplayer.Server.Services
         public bool HasHandshaked { get; }
 
         public ConnectionObservation(int playerId, string name, Platform platform, bool isInGame,
-            int roomId, string endPoint, int? latencyMilliseconds, TrafficObservation statistics,
+            int roomId, int? latencyMilliseconds, TrafficObservation statistics,
             int networkErrorCount, bool hasHandshaked)
         {
             PlayerId = playerId; Name = name; Platform = platform; IsInGame = isInGame;
-            RoomId = roomId; EndPoint = endPoint; LatencyMilliseconds = latencyMilliseconds;
+            RoomId = roomId; LatencyMilliseconds = latencyMilliseconds;
             Statistics = statistics; NetworkErrorCount = networkErrorCount; HasHandshaked = hasHandshaked;
         }
     }
@@ -66,18 +64,6 @@ namespace GOILauncher.Multiplayer.Server.Services
 
         public RoomObservation(RoomInfo info, string ownerName)
         { Info = info; OwnerName = ownerName; }
-    }
-
-    /// <summary>One relayed chat message, stored per room in memory only.</summary>
-    public sealed class ChatMessageObservation
-    {
-        public long Timestamp { get; }
-        public int PlayerId { get; }
-        public string PlayerName { get; }
-        public string Content { get; }
-
-        public ChatMessageObservation(long timestamp, int playerId, string playerName, string content)
-        { Timestamp = timestamp; PlayerId = playerId; PlayerName = playerName; Content = content; }
     }
 
     /// <summary>Immutable view of everything the console may display at one instant.</summary>
@@ -93,23 +79,15 @@ namespace GOILauncher.Multiplayer.Server.Services
         public TrafficObservation Traffic { get; }
         public ReadOnlyCollection<ConnectionObservation> Connections { get; }
         public ReadOnlyCollection<RoomObservation> Rooms { get; }
-        public ReadOnlyCollection<ChatMessageObservation> LobbyChat { get; }
-        /// <summary>
-        /// Chat keyed by room id; only rooms alive at snapshot time appear. A plain Dictionary
-        /// (not ReadOnlyDictionary) because Server also builds against net35; treat as read-only.
-        /// </summary>
-        public Dictionary<int, ReadOnlyCollection<ChatMessageObservation>> RoomChat { get; }
 
         public ServerObservationSnapshot(bool isRunning, DateTime? startedAt, TimeSpan? uptime, long pollCount,
             TimeSpan maxPollGap, int unattributedNetworkErrors, TrafficObservation traffic,
-            ReadOnlyCollection<ConnectionObservation> connections, ReadOnlyCollection<RoomObservation> rooms,
-            ReadOnlyCollection<ChatMessageObservation> lobbyChat,
-            Dictionary<int, ReadOnlyCollection<ChatMessageObservation>> roomChat)
+            ReadOnlyCollection<ConnectionObservation> connections, ReadOnlyCollection<RoomObservation> rooms)
         {
             IsRunning = isRunning; StartedAt = startedAt; Uptime = uptime;
             PollCount = pollCount; MaxPollGap = maxPollGap; UnattributedNetworkErrors = unattributedNetworkErrors;
             Traffic = traffic;
-            Connections = connections; Rooms = rooms; LobbyChat = lobbyChat; RoomChat = roomChat;
+            Connections = connections; Rooms = rooms;
         }
     }
 
