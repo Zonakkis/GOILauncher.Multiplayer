@@ -156,6 +156,12 @@ src/DedicatedServer/wwwroot/
 src/UniverseLib/
 
 ##################################################
+# Decompiled game code
+##################################################
+lib/Windows/**/Assembly-CSharp/
+lib/Android/**/Assembly-CSharp/
+
+##################################################
 # Agent
 ##################################################
 .claude/
