@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "DedicatedServer": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:1441;http://localhost:1442"
+    }
+  }
+}

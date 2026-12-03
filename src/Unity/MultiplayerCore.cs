@@ -37,6 +37,10 @@ namespace GOILauncher.Multiplayer.Unity
             _core = core;
         }
 
+        public static MultiplayerCore Current { get; private set; }
+
+        public static Exception LastInitializeException { get; private set; }
+
         public IGameManager GameManager => Resolve<IGameManager>();
 
         public IMultiplayerClient MultiplayerClient => Resolve<IMultiplayerClient>();
@@ -50,15 +54,18 @@ namespace GOILauncher.Multiplayer.Unity
         /// <returns>加载好的实例；失败时已回滚干净并返回 null，调用方当作没发生过。</returns>
         public static MultiplayerCore Initialize(Action<MultiplayerOptions> configure = null)
         {
-            var options = new MultiplayerOptions();
-            configure?.Invoke(options);
+            LastInitializeException = null;
 
-            var core = new GameObject("MultiplayerCore");
-            Object.DontDestroyOnLoad(core);
-
+            GameObject core = null;
             IContainer container = null;
             try
             {
+                var options = new MultiplayerOptions();
+                configure?.Invoke(options);
+
+                core = new GameObject("MultiplayerCore");
+                Object.DontDestroyOnLoad(core);
+
                 var builder = new ContainerBuilder();
 
                 builder
@@ -91,6 +98,7 @@ namespace GOILauncher.Multiplayer.Unity
             }
             catch (Exception ex)
             {
+                LastInitializeException = ex;
                 // 建到一半就抛，不能留半个容器和半个 GameObject 在外头等着被误用。
                 if (core != null)
                     Object.Destroy(core);
@@ -100,7 +108,9 @@ namespace GOILauncher.Multiplayer.Unity
                 return null;
             }
 
-            return new MultiplayerCore(container, core);
+            var instance = new MultiplayerCore(container, core);
+            Current = instance;
+            return instance;
         }
 
         /// <summary>
@@ -116,6 +126,8 @@ namespace GOILauncher.Multiplayer.Unity
             // 闸先落下：从这一行起门面属性全是 null，没有人还能拿到这一轮的实例。
             _container = null;
             _core = null;
+            if (ReferenceEquals(Current, this))
+                Current = null;
 
             TearDown(container, core);
         }

@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <!-- 默认Windows平台 -->
-    <GameTarget Condition="'$(GameTarget)' == ''">Windows</GameTarget>
+    <!-- 未指定 GameTarget 时同时构建 Android (net35) 和 Windows (net40)，方便解决方案里
+         Desktop (net40) 与 Android (net35) 同库共存；显式传 -GameTarget 时仍只构建对应平台。 -->
+    <TargetFrameworks Condition="'$(GameTarget)' == ''">net35;net40</TargetFrameworks>
     <TargetFramework Condition="'$(GameTarget)' == 'Windows'">net40</TargetFramework>
     <TargetFramework Condition="'$(GameTarget)' == 'Android'">net35</TargetFramework>
     <AssemblyName>GOILauncher.Multiplayer.Unity</AssemblyName>
@@ -19,9 +20,10 @@
 
   <!-- 定义dll路径 -->
   <PropertyGroup>
-    <GameLib Condition="$(GameTarget) == 'Windows'">..\..\lib\Windows\Original-1.7</GameLib>
-    <GameLib Condition="$(GameTarget) == 'Android'">..\..\lib\Android\Original-1.9.2</GameLib>
-    <DefineConstants>$(DefineConstants);$(GameTarget.ToUpperInvariant())</DefineConstants>
+    <GameLib Condition="'$(TargetFramework)' == 'net40'">..\..\lib\Windows\Original-1.7</GameLib>
+    <GameLib Condition="'$(TargetFramework)' == 'net35'">..\..\lib\Android\Original-1.9.2</GameLib>
+    <DefineConstants Condition="'$(TargetFramework)' == 'net40'">$(DefineConstants);WINDOWS</DefineConstants>
+    <DefineConstants Condition="'$(TargetFramework)' == 'net35'">$(DefineConstants);ANDROID</DefineConstants>
   </PropertyGroup>
 
   <!-- 游戏目标平台引用的dll -->

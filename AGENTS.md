@@ -10,7 +10,7 @@ Use `scripts\build.ps1` for all repository builds and test runs. Do not invoke `
 - One project: `.\scripts\build.ps1 -Project DedicatedServer -Configuration Debug -SkipRestore -RunTests`
 
 `-Project` takes a project name from `src\` (`Core`, `Client`, `Server`, `Unity`, `Desktop`,
-`DedicatedServer`) and restricts the run to that project and its dependency closure. Omit it to work
+`Android`, `DedicatedServer`) and restricts the run to that project and its dependency closure. Omit it to work
 on the whole solution. Note that `Server` is a project name, not the standalone server executable —
 that one is `DedicatedServer`.
 

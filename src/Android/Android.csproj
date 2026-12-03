@@ -1,0 +1,130 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net35</TargetFramework>
+    <AssemblyName>GOILauncher.Multiplayer.Android</AssemblyName>
+    <Product>GOILauncher.Multiplayer</Product>
+    <Version>1.0.0</Version>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>GOILauncher.Multiplayer.Android</RootNamespace>
+    <Authors>Zonakkis</Authors>
+    <ProjectGuid>{A7C4E912-3B58-4D6F-9E21-8C4A6B1D5F30}</ProjectGuid>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NLog" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Unity\Unity.csproj" />
+  </ItemGroup>
+
+  <!-- dll路径 -->
+  <PropertyGroup>
+    <GameLib>..\..\lib\Android\MGC-1.28.0</GameLib>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="MGCModpack">
+      <HintPath>$(GameLib)\MGCModpack.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(GameLib)\Assembly-CSharp.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="mscorlib">
+      <HintPath>$(GameLib)\mscorlib.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="System.Core">
+      <HintPath>$(GameLib)\System.Core.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine">
+      <HintPath>$(GameLib)\UnityEngine.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(GameLib)\UnityEngine.CoreModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.AnimationModule">
+      <HintPath>$(GameLib)\UnityEngine.AnimationModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.IMGUIModule">
+      <HintPath>$(GameLib)\UnityEngine.IMGUIModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.ImageConversionModule">
+      <HintPath>$(GameLib)\UnityEngine.ImageConversionModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.Physics2DModule">
+      <HintPath>$(GameLib)\UnityEngine.Physics2DModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.TextRenderingModule">
+      <HintPath>$(GameLib)\UnityEngine.TextRenderingModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UI">
+      <HintPath>$(GameLib)\UnityEngine.UI.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UIModule">
+      <HintPath>$(GameLib)\UnityEngine.UIModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="System.Runtime.Serialization">
+      <HintPath>$(GameLib)\System.Runtime.Serialization.dll</HintPath>
+      <Private>True</Private>
+    </Reference>
+  </ItemGroup>
+
+  <PropertyGroup>
+    <ModpackName>GOILauncher.Multiplayer</ModpackName>
+  </PropertyGroup>
+
+  <Target Name="PackageModpack" AfterTargets="Build">
+    <PropertyGroup>
+      <_ModpackStagingDir>$(IntermediateOutputPath)modpack\</_ModpackStagingDir>
+      <_ModpackOutputPath>$(OutputPath)$(ModpackName).modpack</_ModpackOutputPath>
+    </PropertyGroup>
+
+    <RemoveDir Directories="$(_ModpackStagingDir)" />
+    <MakeDir Directories="$(_ModpackStagingDir)libs" />
+
+    <Copy SourceFiles="manifest.json"
+          DestinationFiles="$(_ModpackStagingDir)manifest.json" />
+
+    <!--
+      游戏本体与 MGCModpack 引用均为 Private=False，不会输出到 OutputPath。
+      这里只收集 OutputPath 下的 DLL，并排除未使用的 Autofac.Configuration.dll（依赖 System.Configuration）。
+    -->
+    <ItemGroup>
+      <_ModpackDlls Include="$(OutputPath)*.dll"
+                    Exclude="$(OutputPath)Autofac.Configuration.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ModpackDlls)"
+          DestinationFolder="$(_ModpackStagingDir)libs" />
+
+    <ZipDirectory SourceDirectory="$(_ModpackStagingDir)"
+                  DestinationFile="$(_ModpackOutputPath)"
+                  Overwrite="true" />
+
+    <Message Importance="high" Text="Modpack -> $(_ModpackOutputPath)" />
+  </Target>
+
+  <Target Name="CleanModpack" AfterTargets="Clean">
+    <PropertyGroup>
+      <_ModpackStagingDir>$(IntermediateOutputPath)modpack\</_ModpackStagingDir>
+      <_ModpackOutputPath>$(OutputPath)$(ModpackName).modpack</_ModpackOutputPath>
+    </PropertyGroup>
+
+    <RemoveDir Directories="$(_ModpackStagingDir)" />
+    <Delete Files="$(_ModpackOutputPath)" />
+  </Target>
+
+</Project>

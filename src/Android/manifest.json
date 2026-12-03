@@ -1,0 +1,9 @@
+{
+  "name": "多人联机包",
+  "version": "1.0.0",
+  "author": "Zonakkis",
+  "description": "GOI联机Mod",
+  "encrypted": false,
+  "entryDll": "GOILauncher.Multiplayer.Android.dll",
+  "minModpackVersion": "1.28.0"
+}
