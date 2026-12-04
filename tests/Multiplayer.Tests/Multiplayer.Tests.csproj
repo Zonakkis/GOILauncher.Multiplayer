@@ -26,35 +26,17 @@
     test project needs its own copy-local references. These are the Android game libs (net35-
     era), matching the -GameTarget Android build the test gate runs under.
   -->
-  <ItemGroup>
-    <Reference Include="Assembly-CSharp">
-      <HintPath>..\..\lib\Android\Original-1.9.2\Assembly-CSharp.dll</HintPath>
-      <Private>True</Private>
-    </Reference>
-    <Reference Include="UnityEngine">
-      <HintPath>..\..\lib\Android\Original-1.9.2\UnityEngine.dll</HintPath>
-      <Private>True</Private>
-    </Reference>
-    <Reference Include="UnityEngine.CoreModule">
-      <HintPath>..\..\lib\Android\Original-1.9.2\UnityEngine.CoreModule.dll</HintPath>
-      <Private>True</Private>
-    </Reference>
-    <Reference Include="UnityEngine.AnimationModule">
-      <HintPath>..\..\lib\Android\Original-1.9.2\UnityEngine.AnimationModule.dll</HintPath>
-      <Private>True</Private>
-    </Reference>
-    <Reference Include="UnityEngine.IMGUIModule">
-      <HintPath>..\..\lib\Android\Original-1.9.2\UnityEngine.IMGUIModule.dll</HintPath>
-      <Private>True</Private>
-    </Reference>
-    <Reference Include="UnityEngine.ImageConversionModule">
-      <HintPath>..\..\lib\Android\Original-1.9.2\UnityEngine.ImageConversionModule.dll</HintPath>
-      <Private>True</Private>
-    </Reference>
-    <Reference Include="UnityEngine.Physics2DModule">
-      <HintPath>..\..\lib\Android\Original-1.9.2\UnityEngine.Physics2DModule.dll</HintPath>
-      <Private>True</Private>
-    </Reference>
+  <ItemGroup Condition="'$(GameTarget)' != 'Android'">
+    <PackageReference Include="GettingOverIt.GameLibs" PrivateAssets="all" GeneratePathProperty="true" />
+    <None Include="$(PkgGettingOverIt_GameLibs)\ref\netstandard2.0\Assembly-CSharp.dll;$(PkgGettingOverIt_GameLibs)\ref\netstandard2.0\UnityEngine*.dll"
+          Link="%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GameTarget)' == 'Android'">
+    <PackageReference Include="GettingOverIt.GameLibs.Android" PrivateAssets="all" GeneratePathProperty="true" />
+    <None Include="$(PkgGettingOverIt_GameLibs_Android)\ref\net35\Assembly-CSharp.dll;$(PkgGettingOverIt_GameLibs_Android)\ref\net35\UnityEngine*.dll"
+          Link="%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

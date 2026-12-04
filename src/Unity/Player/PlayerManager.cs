@@ -95,10 +95,27 @@ namespace GOILauncher.Multiplayer.Unity.Player
 
             var localPlayer = _localPlayer;
             ReleaseGamePlayers();
-            if (localPlayer != null)
+            if (IsAlive(localPlayer))
             {
                 DestroyLocalPlayer(localPlayer);
             }
+        }
+
+        /// <summary>
+        /// 先做托管引用判空再走 Unity 重载的 != 运算符：
+        /// 在 Unity 运行时等价于 <c>obj != null</c>（仍能识别已销毁的伪 null）；
+        /// 在无 Unity 运行时且引用裁剪版参考程序集的测试宿主里，托管 null 提前短路，
+        /// 不会触发 <see cref="Object"/> 静态构造函数。
+        /// </summary>
+        private static bool IsAlive(Object obj)
+        {
+            return !ReferenceEquals(obj, null) && IsUnityObjectAlive(obj);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool IsUnityObjectAlive(Object obj)
+        {
+            return obj != null;
         }
 
         /// <summary>
@@ -233,7 +250,7 @@ namespace GOILauncher.Multiplayer.Unity.Player
             }
 
             var instance = _instancePool.Rent(info);
-            if (instance != null)
+            if (IsAlive(instance))
             {
                 _players[info.Id] = instance;
                 _logger.Info("Instance created for remote player {PlayerName} ({PlayerId}).", info.Name, info.Id);
@@ -252,7 +269,7 @@ namespace GOILauncher.Multiplayer.Unity.Player
 
             _players.Remove(playerId);
             var remote = player as RemotePlayer;
-            if (remote != null)
+            if (IsAlive(remote))
             {
                 _instancePool.Return(remote);
             }
@@ -275,21 +292,21 @@ namespace GOILauncher.Multiplayer.Unity.Player
 
         private void EnsureLocalPlayer()
         {
-            if (_localPlayer != null)
+            if (IsAlive(_localPlayer))
             {
                 BindLocalPlayer(_localPlayer);
                 return;
             }
 
             var player = _gameManager.Player;
-            if (player == null)
+            if (!IsAlive(player))
             {
                 _logger.Warn("Local player GameObject not found, cannot attach LocalPlayer.");
                 return;
             }
 
             var localPlayer = player.GetComponent<LocalPlayer>();
-            if (localPlayer == null)
+            if (!IsAlive(localPlayer))
             {
                 localPlayer = player.AddComponent<LocalPlayer>();
             }
@@ -315,7 +332,7 @@ namespace GOILauncher.Multiplayer.Unity.Player
         {
             // 用实例上记录的 Id 而不是当前 LocalPlayerId：断线时 PlayerService 会先把
             // 本地身份重置为 0，那时再去查 Id 就删不掉这条记录了。
-            if (_localPlayer != null)
+            if (IsAlive(_localPlayer))
             {
                 _players.Remove(_localPlayer.Id);
             }
@@ -333,13 +350,13 @@ namespace GOILauncher.Multiplayer.Unity.Player
                 }
 
                 var remote = pair.Value as RemotePlayer;
-                if (remote != null)
+                if (IsAlive(remote))
                 {
                     _instancePool.Return(remote);
                 }
             }
             _players.Clear();
-            if (_localPlayer != null) _players[_localPlayer.Id] = _localPlayer;
+            if (IsAlive(_localPlayer)) _players[_localPlayer.Id] = _localPlayer;
         }
     }
 }

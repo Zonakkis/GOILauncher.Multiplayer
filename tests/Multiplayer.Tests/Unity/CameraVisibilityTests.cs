@@ -12,12 +12,15 @@ namespace GOILauncher.Multiplayer.Tests.Unity
         // 相机特意不放在原点，这样"按相机算"和"按世界原点算"的结果不会巧合相同。
         private const float OrthographicSize = 5f;
         private const float Aspect = 2f;
-        private static readonly Vector3 CameraPosition = new Vector3(100f, 50f, -10f);
+        private static readonly Vector3 CameraPosition = Vec3(100f, 50f, -10f);
+
+        // 直接写字段而非调 Vector3 构造函数，避免测试宿主依赖 UnityEngine.CoreModule 的方法体（裁剪版 DLL 也能跑）。
+        private static Vector3 Vec3(float x, float y, float z) => new Vector3 { x = x, y = y, z = z };
 
         private static bool IsWithinView(float x, float y)
         {
             return CameraVisibility.IsWithinView(
-                CameraPosition, OrthographicSize, Aspect, new Vector3(x, y, 0f));
+                CameraPosition, OrthographicSize, Aspect, Vec3(x, y, 0f));
         }
 
         [Test]
@@ -68,20 +71,20 @@ namespace GOILauncher.Multiplayer.Tests.Unity
         [Test]
         public void Visibility_FollowsTheCameraNotTheTarget()
         {
-            var target = new Vector3(100f, 50f, 0f);
+            var target = Vec3(100f, 50f, 0f);
 
             CameraVisibility.IsWithinView(
-                    new Vector3(100f, 50f, -10f), OrthographicSize, Aspect, target)
+                    Vec3(100f, 50f, -10f), OrthographicSize, Aspect, target)
                 .Should().BeTrue();
             CameraVisibility.IsWithinView(
-                    new Vector3(200f, 50f, -10f), OrthographicSize, Aspect, target)
+                    Vec3(200f, 50f, -10f), OrthographicSize, Aspect, target)
                 .Should().BeFalse();
         }
 
         [Test]
         public void WiderAspect_ExtendsOnlyTheHorizontalExtent()
         {
-            var justOutsideAtAspect2 = new Vector3(120f, 50f, 0f);
+            var justOutsideAtAspect2 = Vec3(120f, 50f, 0f);
 
             CameraVisibility.IsWithinView(CameraPosition, OrthographicSize, 2f, justOutsideAtAspect2)
                 .Should().BeFalse();
@@ -93,7 +96,7 @@ namespace GOILauncher.Multiplayer.Tests.Unity
         public void DepthIsIgnored()
         {
             CameraVisibility.IsWithinView(
-                    CameraPosition, OrthographicSize, Aspect, new Vector3(100f, 50f, 9999f))
+                    CameraPosition, OrthographicSize, Aspect, Vec3(100f, 50f, 9999f))
                 .Should().BeTrue();
         }
     }

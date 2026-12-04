@@ -142,14 +142,15 @@ public class ReactiveTests
     {
         using var scope = new UiScope();
         var theme = Signal.Of(UiTheme.DarkFrosted);
-        var cardBg = new ThemeVal<Color>(t => t.CardBg);
+        // 用基础值类型选择器避免触发 Color.Equals（裁剪版 UnityEngine 参考程序集无方法体）。
+        var cardBgRed = new ThemeVal<float>(t => t.CardBg.r);
 
-        Color applied = Color.clear;
-        cardBg.Bind(theme, scope, c => applied = c);
-        applied.Should().Be(UiTheme.DarkFrosted.CardBg);
+        float applied = -1f;
+        cardBgRed.Bind(theme, scope, r => applied = r);
+        applied.Should().Be(UiTheme.DarkFrosted.CardBg.r);
 
         theme.Value = UiTheme.LightFrosted;
-        applied.Should().Be(UiTheme.LightFrosted.CardBg);
+        applied.Should().Be(UiTheme.LightFrosted.CardBg.r);
     }
 
     [Test]
@@ -202,8 +203,8 @@ public class ReactiveTests
     [Test]
     public void RoundedRectGraphic_CompositeOver_PreservesBaseFillUnderTranslucentStroke()
     {
-        var darkCard = new Color32(25, 30, 40, 240);
-        var glassBorder = new Color32(255, 255, 255, 25);
+        var darkCard = new Color32 { r = 25, g = 30, b = 40, a = 240 };
+        var glassBorder = new Color32 { r = 255, g = 255, b = 255, a = 25 };
 
         Color32 blended = RoundedRectGraphic.CompositeOver(darkCard, glassBorder);
         blended.a.Should().BeGreaterThanOrEqualTo(darkCard.a);

@@ -1,10 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <!-- 未指定 GameTarget 时同时构建 Android (net35) 和 Windows (net40)，方便解决方案里
-         Desktop (net40) 与 Android (net35) 同库共存；显式传 -GameTarget 时仍只构建对应平台。 -->
-    <TargetFrameworks Condition="'$(GameTarget)' == ''">net35;net40</TargetFrameworks>
-    <TargetFramework Condition="'$(GameTarget)' == 'Windows'">net40</TargetFramework>
+    <!-- 未指定 GameTarget 时同时构建 Android (net35) 和 Windows (netstandard2.0)，方便解决方案里
+         Desktop (netstandard2.0) 与 Android (net35) 同库共存；显式传 -GameTarget 时仍只构建对应平台。 -->
+    <TargetFrameworks Condition="'$(GameTarget)' == ''">net35;netstandard2.0</TargetFrameworks>
+    <TargetFramework Condition="'$(GameTarget)' == 'Windows'">netstandard2.0</TargetFramework>
     <TargetFramework Condition="'$(GameTarget)' == 'Android'">net35</TargetFramework>
     <AssemblyName>GOILauncher.Multiplayer.Unity</AssemblyName>
     <RootNamespace>GOILauncher.Multiplayer.Unity</RootNamespace>
@@ -13,49 +13,21 @@
     <ProjectGuid>{125C7A1A-0023-4E64-A620-E808AE58D966}</ProjectGuid>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <DefineConstants Condition="'$(TargetFramework)' == 'netstandard2.0'">$(DefineConstants);WINDOWS</DefineConstants>
+    <DefineConstants Condition="'$(TargetFramework)' == 'net35'">$(DefineConstants);ANDROID</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Autofac" />
     <InternalsVisibleTo Include="Multiplayer.Tests" />
   </ItemGroup>
 
-  <!-- 定义dll路径 -->
-  <PropertyGroup>
-    <GameLib Condition="'$(TargetFramework)' == 'net40'">..\..\lib\Windows\Original-1.7</GameLib>
-    <GameLib Condition="'$(TargetFramework)' == 'net35'">..\..\lib\Android\Original-1.9.2</GameLib>
-    <DefineConstants Condition="'$(TargetFramework)' == 'net40'">$(DefineConstants);WINDOWS</DefineConstants>
-    <DefineConstants Condition="'$(TargetFramework)' == 'net35'">$(DefineConstants);ANDROID</DefineConstants>
-  </PropertyGroup>
-
-  <!-- 游戏目标平台引用的dll -->
-  <ItemGroup>
-    <Reference Include="Assembly-CSharp">
-      <HintPath>$(GameLib)\Assembly-CSharp.dll</HintPath>
-      <Private>False</Private>
-    </Reference>
-    <Reference Include="UnityEngine">
-      <HintPath>$(GameLib)\UnityEngine.dll</HintPath>
-      <Private>False</Private>
-    </Reference>
-    <Reference Include="UnityEngine.CoreModule">
-      <HintPath>$(GameLib)\UnityEngine.CoreModule.dll</HintPath>
-      <Private>False</Private>
-    </Reference>
-    <Reference Include="UnityEngine.AnimationModule">
-      <HintPath>$(GameLib)\UnityEngine.AnimationModule.dll</HintPath>
-      <Private>False</Private>
-    </Reference>
-    <Reference Include="UnityEngine.IMGUIModule">
-      <HintPath>$(GameLib)\UnityEngine.IMGUIModule.dll</HintPath>
-      <Private>False</Private>
-    </Reference>
-    <Reference Include="UnityEngine.ImageConversionModule">
-      <HintPath>$(GameLib)\UnityEngine.ImageConversionModule.dll</HintPath>
-      <Private>False</Private>
-    </Reference>
-    <Reference Include="UnityEngine.Physics2DModule">
-      <HintPath>$(GameLib)\UnityEngine.Physics2DModule.dll</HintPath>
-      <Private>False</Private>
-    </Reference>
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
+    <PackageReference Include="GettingOverIt.GameLibs" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net35'">
+    <PackageReference Include="GettingOverIt.GameLibs.Android" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>

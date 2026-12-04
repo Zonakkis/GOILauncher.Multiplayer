@@ -19,14 +19,21 @@
     </PropertyGroup>
 
     <ItemGroup Condition="'$(ManagePackageVersionsCentrally)' == 'true'">
+        <!-- .NET Framework Reference Assemblies -->
+        <PackageVersion Include="Microsoft.NETFramework.ReferenceAssemblies.net35"
+            Version="1.0.3"
+            Condition="'$(TargetFramework)' == 'net35'" />
+
+        <!-- GameLibs -->
+        <PackageVersion Include="GettingOverIt.GameLibs" Version="1.7.0-r.1" />
+        <PackageVersion Include="GettingOverIt.GameLibs.Android" Version="1.9.2-r.1" />
+        <PackageVersion Include="GettingOverIt.GameLibs.Android.MGC" Version="1.28.0-beta.4.126.r.1" />
+
         <!-- Autofac -->
         <PackageVersion Include="Autofac" Version="9.3.4" />
         <PackageVersion Update="Autofac"
             Version="2.6.3.862"
             Condition="'$(TargetFramework)' == 'net35'" />
-        <PackageVersion Update="Autofac"
-            Version="3.5.2"
-            Condition="'$(TargetFramework)' == 'net40'" />
 
         <!-- NLog -->
         <PackageVersion Include="NLog" Version="6.2.1" />

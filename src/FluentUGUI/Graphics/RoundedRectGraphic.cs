@@ -344,12 +344,25 @@ public sealed class RoundedRectGraphic : MaskableGraphic
         float da = dst.a / 255f;
         float outA = sa + da * (1f - sa);
         if (outA <= 0.0001f)
-            return new Color32(0, 0, 0, 0);
+            return default;
 
         float r = ((src.r / 255f) * sa + (dst.r / 255f) * da * (1f - sa)) / outA;
         float g = ((src.g / 255f) * sa + (dst.g / 255f) * da * (1f - sa)) / outA;
         float b = ((src.b / 255f) * sa + (dst.b / 255f) * da * (1f - sa)) / outA;
-        return new Color(r, g, b, outA);
+        return new Color32
+        {
+            r = ToByte(r),
+            g = ToByte(g),
+            b = ToByte(b),
+            a = ToByte(outA),
+        };
+    }
+
+    private static byte ToByte(float channel)
+    {
+        if (channel <= 0f) return 0;
+        if (channel >= 1f) return 255;
+        return (byte)System.Math.Round(channel * 255f);
     }
 
     private readonly struct PerimeterSample
