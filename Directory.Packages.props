@@ -6,10 +6,12 @@
         '$(MSBuildProjectName)' == 'Client' Or
         '$(MSBuildProjectName)' == 'Server' Or
         '$(MSBuildProjectName)' == 'Unity' Or
+        '$(MSBuildProjectName)' == 'FluentUGUI' Or
         '$(MSBuildProjectName)' == 'Desktop' Or
         '$(MSBuildProjectName)' == 'Android' Or
         '$(MSBuildProjectName)' == 'DedicatedServer' Or
         '$(MSBuildProjectName)' == 'Multiplayer.Tests' Or
+        '$(MSBuildProjectName)' == 'FluentUGUI.Tests' Or
         '$(MSBuildProjectName)' == 'DedicatedServer.Tests'">
 
         <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>

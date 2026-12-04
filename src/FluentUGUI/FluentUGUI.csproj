@@ -1,0 +1,61 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- 未指定 GameTarget 时同时构建 Android (net35) 和 Windows (net40)，
+         让 Desktop (net40) 与 Android (net35) 同库共存；显式传 -GameTarget 时只构建对应平台。 -->
+    <TargetFrameworks Condition="'$(GameTarget)' == ''">net35;net40</TargetFrameworks>
+    <TargetFramework Condition="'$(GameTarget)' == 'Windows'">net40</TargetFramework>
+    <TargetFramework Condition="'$(GameTarget)' == 'Android'">net35</TargetFramework>
+    <AssemblyName>FluentUGUI</AssemblyName>
+    <RootNamespace>FluentUGUI</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Authors>Zonakkis</Authors>
+    <ProjectGuid>{C8E3A1F0-5D72-4B9E-8F14-3A6B9D2E4C10}</ProjectGuid>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="FluentUGUI.Tests" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <GameLib Condition="'$(TargetFramework)' == 'net40'">..\..\lib\Windows\Original-1.7</GameLib>
+    <GameLib Condition="'$(TargetFramework)' == 'net35'">..\..\lib\Android\MGC-1.28.0</GameLib>
+    <DefineConstants Condition="'$(TargetFramework)' == 'net40'">$(DefineConstants);WINDOWS</DefineConstants>
+    <DefineConstants Condition="'$(TargetFramework)' == 'net35'">$(DefineConstants);ANDROID</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net40'">
+    <Reference Include="netstandard">
+      <HintPath>$(GameLib)\netstandard.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.InputLegacyModule">
+      <HintPath>$(GameLib)\UnityEngine.InputLegacyModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="UnityEngine">
+      <HintPath>$(GameLib)\UnityEngine.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(GameLib)\UnityEngine.CoreModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.TextRenderingModule">
+      <HintPath>$(GameLib)\UnityEngine.TextRenderingModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UI">
+      <HintPath>$(GameLib)\UnityEngine.UI.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UIModule">
+      <HintPath>$(GameLib)\UnityEngine.UIModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>
