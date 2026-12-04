@@ -1,20 +1,15 @@
+using System.Reflection;
 using BepInEx;
 using BepInEx.Logging;
+using FluentUGUI;
+using FluentUGUI.Reactive;
+using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.UI;
 using GOILauncher.Multiplayer.UI.Config;
-using GOILauncher.Multiplayer.UI.Pages;
-using GOILauncher.Multiplayer.UI.ScrollView.Message;
-using GOILauncher.Multiplayer.UI.ScrollView.Player;
-using GOILauncher.Multiplayer.UI.Theme;
 using GOILauncher.Multiplayer.Unity;
+using HarmonyLib;
 using NLog.Targets;
-using System.Collections.Generic;
-using System.Reflection;
 using UnityEngine;
-using UniverseLib;
-using UniverseLib.Config;
-using UniverseLib.Input;
-using UniverseLib.UI;
 
 namespace GOILauncher.Multiplayer;
 
@@ -22,84 +17,46 @@ namespace GOILauncher.Multiplayer;
 public class Plugin : BaseUnityPlugin
 {
     internal static new ManualLogSource Logger;
-    public static ITheme Theme { get; private set; }
-    public static UIBase UIBase { get; private set; }
-    // UniverseLib exposes the config flag, but keeps the immediate cursor refresh internal.
-    private static readonly FieldInfo RegisteredUisField = typeof(UniversalUI).GetField("registeredUIs", BindingFlags.Static | BindingFlags.NonPublic);
-    private static readonly MethodInfo UpdateCursorControlMethod = typeof(CursorUnlocker).GetMethod("UpdateCursorControl", BindingFlags.Static | BindingFlags.NonPublic);
+    private static Plugin _instance;
 
+    private Harmony _harmony;
     private MultiplayerSettings _settings;
     private Target _logTarget;
     private MultiplayerCore _core;
-    private MultiplayerUI _multiplayerUI;
-    private RoomDialogUI _roomDialogUI;
-    private ClientPage _clientPage;
-    private ServerPage _serverPage;
-    private SettingsPage _settingsPage;
-    private ChatHudUI _chatHudUI;
-    private PlayerListUI _playerListOverlayUI;
+
+    private Signal<UiTheme> _theme;
+    private MultiplayerOverlay _multiplayerOverlay;
+    private ChatHudOverlay _chatHudOverlay;
+    private PlayerListOverlay _playerListOverlay;
+
     private Rigidbody2D _blockedCursorBody;
-    private bool _hasAppliedCursorState;
-    private bool _lastCursorUnlockState;
+    private bool _cursorUnlockedByUi;
+    private CursorLockMode _savedCursorLockMode = CursorLockMode.None;
+    private bool _savedCursorVisible = true;
+    private int _escapeConsumedFrame = -1;
 
     private void Awake()
     {
-        // Debug
         Application.runInBackground = true;
-
-        // Plugin startup logic
+        _instance = this;
         Logger = base.Logger;
-
-        Universe.Init(1f, OnInitialized, OnLog, new UniverseLibConfig
-        {
-            Force_Unlock_Mouse = false,
-            Disable_EventSystem_Override = false
-        });
-    }
-
-    /// <summary>
-    /// 手工组合 UI，不走容器。理由不是省事：这些窗口按 id 注册在 UniverseLib 的静态表里，
-    /// 第二个都建不出来，所以它们的生命周期是进程级的；而联机模块随开随关，两套生命周期
-    /// 放进同一个容器里只会互相牵制。页面要用的联机门面改成 Bind / Unbind 递进来。
-    /// <para>
-    /// 本类是唯一持有 MultiplayerCore 的地方：其余 UI 只认自己绑到的那个门面，
-    /// 开关按下去也是委托到这里才变成加载与销毁。
-    /// </para>
-    /// </summary>
-    private void OnInitialized()
-    {
         Logger.LogInfo($"{MyPluginInfo.PLUGIN_GUID} is loading...");
 
+        PatchGameMenuEscape();
+
         _settings = new MultiplayerSettings(Config);
-        // NLog 的落地端由宿主提供，且整个进程只建一次：它挂在 NLog 的全局配置上，
-        // 不跟着联机模块一起销毁，否则下一轮 Initialize 复用到的是个已销毁的 target。
         _logTarget = new BepInExTarget(Logger);
+        _theme = Signal.Of(UiTheme.DarkFrosted);
 
-        Theme = new DarkTheme();
-        UIBase = UniversalUI.RegisterUI<ResponsiveUIBase>(MyPluginInfo.PLUGIN_GUID, null);
-        var toast = new Toast(UIBase);
-        var messageHandler = new MessageHandler();
-        var playerListHandler = new PlayerListHandler();
+        _multiplayerOverlay = new MultiplayerOverlay(_settings, _theme);
+        _chatHudOverlay = new ChatHudOverlay(_theme, () => _multiplayerOverlay != null && _multiplayerOverlay.BlocksGameplayShortcuts);
+        _playerListOverlay = new PlayerListOverlay(_theme);
 
-        _roomDialogUI = new RoomDialogUI(UIBase);
-        _clientPage = new ClientPage(_settings, toast, _roomDialogUI);
-        _serverPage = new ServerPage(_settings, toast);
-        _settingsPage = new SettingsPage(_settings, toast);
-        _multiplayerUI = new MultiplayerUI(UIBase, _clientPage, _serverPage, _settingsPage, _roomDialogUI);
-        // 页签可见性存在设置里，默认就是隐藏的：面板建好先应用一次，不用等玩家去设置页碰那个勾选框。
-        _multiplayerUI.SetServerPageVisible(!_settings.HideServerPage);
-        _chatHudUI = new ChatHudUI(UIBase, messageHandler, _roomDialogUI);
-        _playerListOverlayUI = new PlayerListUI(UIBase, playerListHandler);
+        _multiplayerOverlay.LoadToggled += OnLoadToggled;
+        _multiplayerOverlay.HideServerPageToggled += OnHideServerPageToggled;
+        _multiplayerOverlay.VisibilityChanged += OnOverlayVisibilityChanged;
+        _chatHudOverlay.ActiveModeChanged += OnChatActiveModeChanged;
 
-        _multiplayerUI.SetActive(false);
-        _playerListOverlayUI.SetActive(false);
-        _chatHudUI.SetActive(false);
-
-        _chatHudUI.ActiveModeChanged += OnChatActiveModeChanged;
-        _settingsPage.LoadToggled += OnLoadToggled;
-        _settingsPage.HideServerPageToggled += OnHideServerPageToggled;
-
-        // 这是 Enabled 唯一一次被当作输入读：决定本次启动加不加载。之后它只被写，跟着现状走。
         if (_settings.Enabled)
             Load();
 
@@ -118,140 +75,20 @@ public class Plugin : BaseUnityPlugin
         SyncLoadedState();
     }
 
-    /// <summary>
-    /// 收放"服务端"页签。只是 UI：设置页已经把它落盘了，这里不碰内嵌服务端的加载与销毁。
-    /// </summary>
     private void OnHideServerPageToggled(bool hide)
     {
-        _multiplayerUI.SetServerPageVisible(!hide);
+        _multiplayerOverlay?.SetServerPageVisible(!hide);
     }
 
-    /// <summary>
-    /// 加载状态变动后统一收尾：落盘的 Enabled、勾选框、聊天窗口，全按宿主手里的 MultiplayerCore
-    /// 实例在不在（_core != null）这个唯一真值来。启动时那次自动加载也走这里，所以配置里不会留下一个没成真的 true，
-    /// 勾选框也不会停在玩家刚点下去、其实没生效的那个值上。
-    /// </summary>
-    private void SyncLoadedState()
+    private void OnOverlayVisibilityChanged(bool visible)
     {
-        bool loaded = _core != null;
-        _settings.SetEnabled(loaded);
-        _settingsPage.SetLoaded(loaded);
-        ApplyMultiplayerUiState(loaded);
-    }
-
-    /// <summary>
-    /// 加载联机模块并把各页面绑到本轮的门面上。Initialize 返回 null（加载失败）时保持未加载。
-    /// 本类是唯一持有 MultiplayerCore 的地方，加载即绑定，不再走事件。
-    /// </summary>
-    private void Load()
-    {
-        _core = MultiplayerCore.Initialize(options => options.LogTarget = _logTarget);
-        if (_core == null)
-            return;
-
-        var client = _core.MultiplayerClient;
-        var server = _core.MultiplayerServer;
-        _clientPage.Bind(client);
-        _serverPage.Bind(server);
-        _roomDialogUI.Bind(client);
-        _chatHudUI.Bind(client);
-        _playerListOverlayUI.Bind(client);
-        ApplyMultiplayerUiState(true);
-    }
-
-    /// <summary>
-    /// 卸载联机模块。顺序不能反：趁对象图还活着先退订、归零各页面，再 Dispose，最后丢引用。
-    /// </summary>
-    private void Unload()
-    {
-        if (_core == null)
-            return;
-
-        _clientPage.Unbind();
-        _serverPage.Unbind();
-        _roomDialogUI.Unbind();
-        _chatHudUI.Unbind();
-        _playerListOverlayUI.Unbind();
-        ApplyMultiplayerUiState(false);
-
-        _core.Dispose();
-        _core = null;
-    }
-
-    private void OnLog(string message, LogType type)
-    {
-        switch (type)
+        if (visible)
         {
-            case LogType.Error:
-            case LogType.Exception:
-                Logger.LogError(message);
-                break;
-            case LogType.Warning:
-                Logger.LogWarning(message);
-                break;
-            default:
-                Logger.LogInfo(message);
-                break;
-        }
-    }
-
-    private void Update()
-    {
-        if (_multiplayerUI == null || _playerListOverlayUI == null)
-            return;
-
-        // F2 不看联机加没加载：关着也得能进设置页把它重新打开。
-        if (InputManager.GetKeyDown(KeyCode.F2))
-        {
-            _multiplayerUI.SetActive(!_multiplayerUI.Enabled);
-            ApplyCursorState();
-        }
-
-        if (_core == null)
-        {
-            if (_playerListOverlayUI.Enabled)
-                _playerListOverlayUI.SetActive(false);
-
-            ApplyCursorState();
-            return;
-        }
-
-        if ((_roomDialogUI != null && _roomDialogUI.BlocksGameplayShortcuts) || UiInputFocus.IsEditing)
-        {
-            _playerListOverlayUI.SetActive(false);
-            ApplyCursorState();
-            return;
-        }
-
-        if (InputManager.GetKeyDown(KeyCode.Tab))
-        {
-            _playerListOverlayUI.SetActive(true);
-            ApplyCursorState();
-        }
-        else if (InputManager.GetKeyUp(KeyCode.Tab))
-        {
-            _playerListOverlayUI.SetActive(false);
-            ApplyCursorState();
+            _chatHudOverlay?.ExitActiveMode();
+            _playerListOverlay?.SetVisible(false);
         }
 
         ApplyCursorState();
-    }
-
-    private void OnDisable()
-    {
-        ApplyCursorPhysicsState(false);
-    }
-
-    private void OnDestroy()
-    {
-        ApplyCursorPhysicsState(false);
-
-        _chatHudUI.ActiveModeChanged -= OnChatActiveModeChanged;
-        _settingsPage.LoadToggled -= OnLoadToggled;
-        _settingsPage.HideServerPageToggled -= OnHideServerPageToggled;
-
-        // 先退订再拆：拆的时候不该再回调进这批跟着宿主一起销毁的窗口。
-        Unload();
     }
 
     private void OnChatActiveModeChanged(bool active)
@@ -259,34 +96,221 @@ public class Plugin : BaseUnityPlugin
         ApplyCursorState();
     }
 
+    private void SyncLoadedState()
+    {
+        bool loaded = _core != null;
+        _settings.SetEnabled(loaded);
+        _multiplayerOverlay?.SetLoaded(loaded);
+        ApplyMultiplayerUiState(loaded);
+    }
+
+    private void Load()
+    {
+        _core = MultiplayerCore.Initialize(options => options.LogTarget = _logTarget);
+        if (_core == null)
+            return;
+
+        IMultiplayerClient client = _core.MultiplayerClient;
+        IMultiplayerServer server = _core.MultiplayerServer;
+        _multiplayerOverlay.Bind(client, server);
+        _chatHudOverlay.Bind(client);
+        _playerListOverlay.Bind(client);
+        ApplyMultiplayerUiState(true);
+    }
+
+    private void Unload()
+    {
+        if (_core == null)
+            return;
+
+        _multiplayerOverlay.Unbind();
+        _chatHudOverlay.Unbind();
+        _playerListOverlay.Unbind();
+        ApplyMultiplayerUiState(false);
+
+        _core.Dispose();
+        _core = null;
+    }
+
+    private void Update()
+    {
+        if (_multiplayerOverlay == null || _playerListOverlay == null || _chatHudOverlay == null)
+            return;
+
+        // F2 不看联机加没加载：关着也能打开设置页重新启用。
+        if (Input.GetKeyDown(KeyCode.F2))
+        {
+            _multiplayerOverlay.SetVisible(!_multiplayerOverlay.IsVisible);
+            ApplyCursorState();
+        }
+
+        if (_multiplayerOverlay.HandleKeyboard())
+            _escapeConsumedFrame = Time.frameCount;
+
+        if (_chatHudOverlay.Tick())
+            _escapeConsumedFrame = Time.frameCount;
+
+        _playerListOverlay.Tick();
+
+        if (_core == null)
+        {
+            if (_playerListOverlay.IsVisible)
+                _playerListOverlay.SetVisible(false);
+
+            ApplyCursorState();
+            return;
+        }
+
+        if (_multiplayerOverlay.BlocksGameplayShortcuts || UiRoot.IsTextInputFocused)
+        {
+            if (_playerListOverlay.IsVisible)
+                _playerListOverlay.SetVisible(false);
+
+            ApplyCursorState();
+            return;
+        }
+
+        if (Input.GetKeyDown(KeyCode.Tab))
+        {
+            _playerListOverlay.SetVisible(true);
+            ApplyCursorState();
+        }
+        else if (Input.GetKeyUp(KeyCode.Tab))
+        {
+            _playerListOverlay.SetVisible(false);
+            ApplyCursorState();
+        }
+
+        ApplyCursorState();
+    }
+
+    private void LateUpdate()
+    {
+        // 在游戏逻辑 Update 之后再次兜底系统鼠标解锁，防止游戏把光标重新锁回去。
+        if (_cursorUnlockedByUi)
+        {
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+    }
+
+    private void OnDisable()
+    {
+        RestoreCursorState();
+        ApplyCursorPhysicsState(false);
+    }
+
+    private void OnDestroy()
+    {
+        RestoreCursorState();
+        ApplyCursorPhysicsState(false);
+
+        if (_multiplayerOverlay != null)
+        {
+            _multiplayerOverlay.LoadToggled -= OnLoadToggled;
+            _multiplayerOverlay.HideServerPageToggled -= OnHideServerPageToggled;
+            _multiplayerOverlay.VisibilityChanged -= OnOverlayVisibilityChanged;
+        }
+
+        if (_chatHudOverlay != null)
+            _chatHudOverlay.ActiveModeChanged -= OnChatActiveModeChanged;
+
+        Unload();
+
+        _multiplayerOverlay?.Dispose();
+        _chatHudOverlay?.Dispose();
+        _playerListOverlay?.Dispose();
+
+        _harmony?.UnpatchSelf();
+        _harmony = null;
+        if (_instance == this)
+            _instance = null;
+    }
+
+    private void PatchGameMenuEscape()
+    {
+        try
+        {
+            System.Type settingsManagerType = AccessTools.TypeByName("SettingsManager");
+            MethodInfo toggleMenu = settingsManagerType != null
+                ? AccessTools.Method(settingsManagerType, "ToggleMenu")
+                : null;
+            if (toggleMenu == null)
+                return;
+
+            _harmony = new Harmony(MyPluginInfo.PLUGIN_GUID);
+            MethodInfo prefix = AccessTools.Method(typeof(Plugin), nameof(PrefixSettingsManagerToggleMenu));
+            _harmony.Patch(toggleMenu, prefix: new HarmonyMethod(prefix));
+        }
+        catch (System.Exception ex)
+        {
+            Logger.LogWarning("Failed to patch SettingsManager.ToggleMenu for Escape suppression: " + ex.Message);
+        }
+    }
+
+    private static bool PrefixSettingsManagerToggleMenu()
+    {
+        Plugin plugin = _instance;
+        if (plugin == null)
+            return true;
+
+        // 当本 Mod 面板或聊天输入正在显示，或本帧刚用 Esc 关闭了它们时，阻止同一帧 Esc 顺带打开游戏设置菜单。
+        bool suppress =
+            (plugin._multiplayerOverlay != null && plugin._multiplayerOverlay.IsVisible)
+            || (plugin._chatHudOverlay != null && plugin._chatHudOverlay.IsActiveMode)
+            || plugin._escapeConsumedFrame == Time.frameCount;
+
+        return !suppress;
+    }
+
     private void ApplyMultiplayerUiState(bool loaded)
     {
-        if (_chatHudUI != null)
-            _chatHudUI.SetActive(loaded);
+        _chatHudOverlay?.SetVisible(loaded);
 
-        if (!loaded && _playerListOverlayUI != null && _playerListOverlayUI.Enabled)
-            _playerListOverlayUI.SetActive(false);
+        if (!loaded && _playerListOverlay != null && _playerListOverlay.IsVisible)
+            _playerListOverlay.SetVisible(false);
     }
 
     private void ApplyCursorState()
     {
-        bool shouldUnlockCursor = ShouldUnlockCursor() || IsOtherUniverseUiShowing();
+        bool shouldUnlock = ShouldUnlockCursor();
 
-        // 光标状态未变也要处理：UI 打开期间重载场景会换掉 Cursor。
-        ApplyCursorPhysicsState(isActiveAndEnabled && shouldUnlockCursor);
+        if (shouldUnlock)
+            UiRoot.EnsureEventSystemExists();
 
-        if (_hasAppliedCursorState && _lastCursorUnlockState == shouldUnlockCursor)
+        // 刚体屏蔽每帧校验：UI 开着切场景时会生成新 Cursor 物体。
+        ApplyCursorPhysicsState(isActiveAndEnabled && shouldUnlock);
+
+        if (shouldUnlock)
+        {
+            if (!_cursorUnlockedByUi)
+            {
+                _savedCursorLockMode = Cursor.lockState;
+                _savedCursorVisible = Cursor.visible;
+                _cursorUnlockedByUi = true;
+            }
+
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+        else
+        {
+            RestoreCursorState();
+        }
+    }
+
+    private void RestoreCursorState()
+    {
+        if (!_cursorUnlockedByUi)
             return;
 
-        _hasAppliedCursorState = true;
-        _lastCursorUnlockState = shouldUnlockCursor;
-        ConfigManager.Force_Unlock_Mouse = shouldUnlockCursor;
-        UpdateCursorControlMethod?.Invoke(null, null);
+        _cursorUnlockedByUi = false;
+        Cursor.lockState = _savedCursorLockMode;
+        Cursor.visible = _savedCursorVisible;
     }
 
     private void ApplyCursorPhysicsState(bool blocked)
     {
-        // 释放只依赖已记录的刚体，所以联机模块没加载、甚至宿主还没初始化完时都能安全调用。
         IGameManager gameManager = _core?.GameManager;
         GameObject cursor = blocked && gameManager != null ? gameManager.Cursor : null;
         Rigidbody2D cursorBody = cursor != null ? cursor.GetComponent<Rigidbody2D>() : null;
@@ -301,35 +325,16 @@ public class Plugin : BaseUnityPlugin
 
     private bool ShouldUnlockCursor()
     {
-        return (_multiplayerUI != null && _multiplayerUI.Enabled)
-            || (_roomDialogUI != null && _roomDialogUI.Enabled)
+        return (_multiplayerOverlay != null && _multiplayerOverlay.IsVisible)
             || IsPlayerListMouseRequested()
-            || (_chatHudUI != null && _chatHudUI.IsActiveMode);
+            || (_chatHudOverlay != null && _chatHudOverlay.IsActiveMode);
     }
 
-    // 玩家列表只是展示，按住 Tab 时游戏输入照常；Tab + 空格才交出鼠标，用来点行内的传送按钮。
+    // 玩家列表只是展示，按住 Tab 时游戏输入照常；Tab + Space 才交出鼠标用于点传送按钮。
     private bool IsPlayerListMouseRequested()
     {
-        return _playerListOverlayUI != null
-            && _playerListOverlayUI.Enabled
-            && InputManager.GetKey(KeyCode.Space);
-    }
-
-    private bool IsOtherUniverseUiShowing()
-    {
-        if (RegisteredUisField?.GetValue(null) is not IDictionary<string, UIBase> registeredUis)
-            return false;
-
-        foreach (KeyValuePair<string, UIBase> registeredUi in registeredUis)
-        {
-            UIBase uiBase = registeredUi.Value;
-            if (uiBase == null || ReferenceEquals(uiBase, UIBase))
-                continue;
-
-            if (uiBase.Enabled)
-                return true;
-        }
-
-        return false;
+        return _playerListOverlay != null
+            && _playerListOverlay.IsVisible
+            && Input.GetKey(KeyCode.Space);
     }
 }
