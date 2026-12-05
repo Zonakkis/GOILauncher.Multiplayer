@@ -25,8 +25,6 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Desktop", "src\Desktop\Desk
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Android", "src\Android\Android.csproj", "{A7C4E912-3B58-4D6F-9E21-8C4A6B1D5F30}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UniverseLib", "lib\UniverseLib\src\UniverseLib.csproj", "{B1F4C6D2-7A35-4E08-9C61-2D5AE83F4B17}"
-EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FluentUGUI", "src\FluentUGUI\FluentUGUI.csproj", "{C8E3A1F0-5D72-4B9E-8F14-3A6B9D2E4C10}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FluentUGUI.Tests", "tests\FluentUGUI.Tests\FluentUGUI.Tests.csproj", "{D9A2F4B1-6C83-4E1A-9B25-7E4C8A1D3F20}"

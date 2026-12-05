@@ -4,7 +4,7 @@ using UnityEngine;
 namespace FluentUGUI.Theme;
 
 /// <summary>
-/// 统一四边边距，彻底规避 Unity / UniverseLib 的非直觉顺序陷阱，顺序固定为 (Left, Top, Right, Bottom)。
+/// 统一四边边距，彻底规避 Unity 的非直觉顺序陷阱，顺序固定为 (Left, Top, Right, Bottom)。
 /// </summary>
 public readonly struct Insets : IEquatable<Insets>
 {
