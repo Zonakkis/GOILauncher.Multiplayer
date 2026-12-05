@@ -73,6 +73,29 @@ namespace GOILauncher.Multiplayer.Unity.Skin
             return results.Count > 0;
         }
 
+        /// <summary>
+        /// 单独读出本地某个槽位的皮肤（供运行时罐子 shader 被 MGC 延后升级后的补读使用）。
+        /// </summary>
+        public bool TryReadSlot(byte slot, out ReadResult result)
+        {
+            result = default(ReadResult);
+            var player = _gameManager.Player;
+            if (player == null)
+            {
+                return false;
+            }
+
+            SkinState state;
+            byte[] payload;
+            if (!TryReadSlot(player.transform, slot, out state, out payload))
+            {
+                return false;
+            }
+
+            result = new ReadResult { State = state, Payload = payload };
+            return true;
+        }
+
         public struct ReadResult
         {
             public SkinState State;
@@ -105,6 +128,20 @@ namespace GOILauncher.Multiplayer.Unity.Skin
             {
                 return true;
             }
+
+#if ANDROID
+            // Android MGC 的 GoldPotFix 会把 potMat 的 _MainTex 换成 potblend.unity3d 里的
+            // CastIron_Base_Color。若该 bundle 打包时启用了 Read/Write，EncodeToPNG 会误把它
+            // 当成自定义皮肤上传；识别这个内置底图并直接按原版宣告，避免误判与无效编码报错。
+            if (slot == SkinConstants.PotSlot &&
+                material.HasProperty(GameConstants.GoldnessProperty) &&
+                string.Equals(texture.name, GameConstants.MgcVanillaPotTextureName, StringComparison.Ordinal))
+            {
+                _logger.Debug("Local pot texture '{Name}' is MGC built-in base texture; announcing vanilla.",
+                    texture.name);
+                return true;
+            }
+#endif
 
             byte[] bytes;
             SkinHash hash;

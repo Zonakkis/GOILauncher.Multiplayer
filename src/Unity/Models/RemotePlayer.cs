@@ -165,13 +165,15 @@ namespace GOILauncher.Multiplayer.Unity.Models
             _hasState = false;
         }
 
-         /// <summary>
+        /// <summary>
         /// 换掉某个槽位（罐子 / 身体）的贴图和金度。<paramref name="texture"/> 为 null 时只改金度。
-        /// <paramref name="hasCustomSkin"/> 表示这名玩家这个槽位有没有自定义皮肤：没有的话
-        /// <paramref name="texture"/> 只是原版基线，安卓上会改由 substance 按金度现生成（见
+        /// <paramref name="hasCustomSkin"/> 表示本次实际写入的是不是自定义皮肤贴图：没有的话
+        /// <paramref name="texture"/> 是原版基线，在原版 Android Substance 上会改由 substance 按金度现生成，
+        /// 在带 <c>_Goldness</c> 的 shader 上则直接写入 <c>_MainTex</c> 与 <c>_Goldness</c>（见
         /// <see cref="SkinMaterial.ApplyTo"/>）。
-        /// 贴图与金度怎么落到材质上（PC 的 shader 属性还是 Android 的 procedural input、二者能否叠加）
-        /// 全部收在 <see cref="SkinMaterial.ApplyTo"/>，这里不认平台；身体没有金度那一步天然是空操作。
+        /// <paramref name="templateMaterial"/> 可选传入本地对应槽位的 <c>sharedMaterial</c>，用于在 Android
+        /// MGC <c>GoldPotFix</c> 晚于远端实例创建才原地升级罐子 shader 时同步补齐 shader 与配套属性。
+        /// 贴图与金度怎么落到材质上全部收在 <see cref="SkinMaterial"/>，这里不认平台；身体没有金度那一步天然是空操作。
         /// 返回 false 表示这个实例上找不到该槽位的 Renderer，外观没动过。
         /// </summary>
         /// <remarks>
@@ -180,7 +182,7 @@ namespace GOILauncher.Multiplayer.Unity.Models
         /// 等于把本地玩家也换掉。读 <c>material</c> 这一下就已经让 Unity 拷出独立副本了，
         /// 副本归本实例所有，销毁时要自己收（见 <see cref="OnDestroy"/>）。
         /// </remarks>
-        public bool ApplySkin(byte slot, Texture2D texture, float goldness, bool hasCustomSkin)
+        public bool ApplySkin(byte slot, Texture2D texture, float goldness, bool hasCustomSkin, Material templateMaterial = null)
         {
             var material = GetMaterial(slot);
             if (material == null)
@@ -188,6 +190,7 @@ namespace GOILauncher.Multiplayer.Unity.Models
                 return false;
             }
 
+            SkinMaterial.SyncShaderIfUpgraded(material, templateMaterial);
             SkinMaterial.ApplyTo(material, texture, goldness, hasCustomSkin);
             return true;
         }

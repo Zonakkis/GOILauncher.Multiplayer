@@ -136,15 +136,20 @@ Player
 - **读本地用 `sharedMaterial`，写远端用 `material`**：读本地不能触发材质实例化以免破坏皮肤 Mod 引用；写远端必须独立材质避免污染其他实例。
 - **`Object.Instantiate` 不深拷贝 Material**：`PlayerPrefab` 和池化复用实例可能带着本地或上一位玩家的贴图，出现时必须经 `RemotePlayerInstanceCreatedEvent` 重绘。
 - **Unity 2017.x 无 `Texture.isReadable`**：只能对每张贴图试一次 `ImageConversion.EncodeToPNG` 并按对象缓存结果。游戏原版贴图在 CPU 侧不可读，编码失败即为“未装自定义皮肤”的正常分支，缓存结果避免重复报错。
-- **内嵌原版基线**：`src/Unity/Resources/VanillaPot.png`（PC 直接赋给 `_MainTex`；Android 仅在材质非 `ProceduralMaterial` 时兜底）。
+- **内嵌原版基线**：`src/Unity/Resources/VanillaPot.png`（带 `_Goldness` shader 的 PC 与 MGC 直接赋给 `_MainTex`；原版 Android 的 `ProceduralMaterial` 不覆盖 `_MainTex`，仅非程序化材质时兜底）。
 
-#### 金度的平台差异（集中于 `SkinMaterial`，`#if WINDOWS/ANDROID`）
+#### 金度的平台与运行时差异（集中于 `SkinMaterial`，按材质能力分发）
 
-线上 `SkinState.Goldness` 为平台中立的 `0–1` float，两端各自适配：
+线上 `SkinState.Goldness` 为平台中立的 `0–1` float，`SkinMaterial` 优先检查 `material.HasProperty("_Goldness")`，不存在再回退到 `#if ANDROID` 的 `ProceduralMaterial`：
 
 - **PC**：普通 `Material`，shader 浮点属性 `_Goldness`（`GameConstants.GoldnessProperty`），通过 `GetFloat`/`SetFloat` 读写；贴图与金度独立可叠加。
-- **Android**：Substance `ProceduralMaterial`（`CastIron_Gold`），procedural input 名为 `Goldness`（`GameConstants.GoldnessProceduralInput`，**无下划线**），通过 `GetProceduralFloat`/`SetProceduralFloat` + 异步 `RebuildTextures()` 生效；金色烘入生成贴图，与自定义皮肤互斥。
-- **Android 关键陷阱（实机确认）**：`RebuildTextures()` 只重写输出贴图（`basecolor` / `normal` / `metallic`）像素，**不会把 `generated[0]` 重新绑回 `_MainTex`**。若 `_MainTex` 被静态贴图（如 `VanillaPot.png`）占住，金罐永不可见。因此：
+- **Android MGC（`MGC.Services.GoldPotFix`）**：`SettingsManager.potMat` 的 C# 类型仍是 `ProceduralMaterial`，但 `GoldPotFix` 在开局加载 `potblend.unity3d` 后**原地改写**了它的 `shader` 为 `Custom/PotBlend` 并拷贝配套属性（`_MainTex` = `CastIron_Base_Color`、`_MainTexGold`、`_MetalSmoothness`、`_Normal`、`_NormalGold`、`_Metallic`、`_Glossiness`、`_Goldness`）。
+  - 因此必须先判 `HasProperty("_Goldness")` 再判 `as ProceduralMaterial`，否则会误走 Substance 分支；
+  - `Custom/PotBlend` 会按 `_Goldness` 把 `_MainTex` 混向 `_MainTexGold`，Android 侧贴自定义皮肤时必须把 `_Goldness` 置 `0`，避免本地金罐残留或原版 Android 对端传来的 `Goldness` 盖掉自定义皮肤；
+  - `GoldPotFix.Watch()` 是异步协程，可能晚于首次远端实例化才完成原地升级：`SkinSynchronizer` 在 Android 侧检测到本地 `potMat` 尚未有 `_Goldness` 时启动短观察协程，升级后补读本地罐子并通过 `SkinMaterial.SyncShaderIfUpgraded` 同步远端实例材质再重绘；
+  - `LocalSkinReader` 在 Android 侧将 `Custom/PotBlend` 上名为 `CastIron_Base_Color` 的 `_MainTex` 识别为 MGC 内置底图（按原版宣告），避免 bundle 贴图可读时被误传成自定义皮肤。
+- **Android 原版（及缺少 `potblend.unity3d` 的 MGC）**：Substance `ProceduralMaterial`（`CastIron_Gold`，无 `_Goldness` 属性），procedural input 名为 `Goldness`（`GameConstants.GoldnessProceduralInput`，**无下划线**），通过 `GetProceduralFloat`/`SetProceduralFloat` + 异步 `RebuildTextures()` 生效；金色烘入生成贴图，与自定义皮肤互斥。
+- **Android Substance 关键陷阱（实机确认）**：`RebuildTextures()` 只重写输出贴图（`basecolor` / `normal` / `metallic`）像素，**不会把 `generated[0]` 重新绑回 `_MainTex`**。若 `_MainTex` 被静态贴图（如 `VanillaPot.png`）占住，金罐永不可见。因此：
   - 无自定义皮肤时，必须先把 `_MainTex` 指回 `generated[0]`，再设金度并调用 `RebuildTextures()`；
   - 有自定义皮肤时，直接压贴图即可，无需设置金度。
 - 远端副本的生成贴图是独立 `(Clone)` 对象，重烘不会影响本地玩家。使用异步 `RebuildTextures()`（不阻塞主线程）。

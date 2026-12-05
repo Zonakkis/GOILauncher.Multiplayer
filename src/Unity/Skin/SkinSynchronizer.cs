@@ -26,6 +26,14 @@ namespace GOILauncher.Multiplayer.Unity.Skin
         /// <summary>清单还没到时按黑罐画——金罐是通关后的装饰，未知时按普通的来。</summary>
         private const float UnknownGoldness = 0f;
 
+#if ANDROID
+        // Android MGC 的 GoldPotFix.Watch() 在独立协程里异步替换 potMat 的 shader：
+        // 若首次读本地皮肤时 potMat 还没有 _Goldness，短时间观察其是否被升级，升级后自愈。
+        private const float PotShaderWatchIntervalSeconds = 0.2f;
+        private const int PotShaderWatchMaxAttempts = 25;
+        private const float GoldnessReannounceEpsilon = 0.0001f;
+#endif
+
         public ClientSkinSync SkinSync { get; set; }
         public IClientEventBus EventBus { get; set; }
         public IGameManager GameManager { get; set; }
@@ -36,6 +44,11 @@ namespace GOILauncher.Multiplayer.Unity.Skin
 
         private readonly Dictionary<SkinHash, Texture2D> _textures = new Dictionary<SkinHash, Texture2D>();
         private Coroutine _readRoutine;
+#if ANDROID
+        private Coroutine _potShaderWatchRoutine;
+        private bool _hasAnnouncedPotState;
+        private SkinState _lastAnnouncedPotState;
+#endif
 
         // 探针：本地玩家那份材质每局只记一次，够用来跟远端比对生成贴图是否共用了。
         private bool _localProbeLogged;
@@ -44,6 +57,7 @@ namespace GOILauncher.Multiplayer.Unity.Skin
         {
             EventBus.Subscribe<GameStartedEvent>(OnGameStarted);
             EventBus.Subscribe<GameRestartedEvent>(OnGameRestarted);
+            EventBus.Subscribe<GameQuitEvent>(OnGameQuit);
             EventBus.Subscribe<RemotePlayerInstanceCreatedEvent>(OnRemotePlayerInstanceCreated);
             EventBus.Subscribe<PlayerSkinReceivedEvent>(OnPlayerSkinReceived);
             EventBus.Subscribe<ServerDisconnectedEvent>(OnServerDisconnected);
@@ -63,13 +77,32 @@ namespace GOILauncher.Multiplayer.Unity.Skin
             BeginReadLocalSkin();
         }
 
+        private void OnGameQuit(GameQuitEvent e)
+        {
+            StopReadRoutines();
+        }
+
         private void BeginReadLocalSkin()
+        {
+            StopReadRoutines();
+            _readRoutine = StartCoroutine(ReadLocalSkin());
+        }
+
+        private void StopReadRoutines()
         {
             if (_readRoutine != null)
             {
                 StopCoroutine(_readRoutine);
+                _readRoutine = null;
             }
-            _readRoutine = StartCoroutine(ReadLocalSkin());
+#if ANDROID
+            if (_potShaderWatchRoutine != null)
+            {
+                StopCoroutine(_potShaderWatchRoutine);
+                _potShaderWatchRoutine = null;
+            }
+            _hasAnnouncedPotState = false;
+#endif
         }
 
         private IEnumerator ReadLocalSkin()
@@ -88,8 +121,89 @@ namespace GOILauncher.Multiplayer.Unity.Skin
             foreach (var result in results)
             {
                 SkinSync.Announce(result.State, result.Payload);
+#if ANDROID
+                if (result.State.Slot == SkinConstants.PotSlot)
+                {
+                    _lastAnnouncedPotState = result.State;
+                    _hasAnnouncedPotState = true;
+                }
+#endif
+            }
+
+#if ANDROID
+            // 若此时本地罐子还没有 _Goldness（例如 MGC 的 GoldPotFix.Watch 尚未完成替换，
+            // 或原版 Android 环境），启动短观察协程：一旦外部 Mod 升级了 shader，立即补读并刷新远端实例。
+            var localPotMaterial = FindLocalSharedMaterial(SkinConstants.PotSlot);
+            if (localPotMaterial != null && !localPotMaterial.HasProperty(GameConstants.GoldnessProperty))
+            {
+                _potShaderWatchRoutine = StartCoroutine(WatchPotShaderUpgrade());
+            }
+#endif
+        }
+
+#if ANDROID
+        private IEnumerator WatchPotShaderUpgrade()
+        {
+            var wait = new WaitForSeconds(PotShaderWatchIntervalSeconds);
+            for (var attempt = 0; attempt < PotShaderWatchMaxAttempts; attempt++)
+            {
+                yield return wait;
+
+                var localPotMaterial = FindLocalSharedMaterial(SkinConstants.PotSlot);
+                if (localPotMaterial == null)
+                {
+                    break;
+                }
+
+                if (!localPotMaterial.HasProperty(GameConstants.GoldnessProperty))
+                {
+                    continue;
+                }
+
+                _potShaderWatchRoutine = null;
+                Logger.Debug("[skin-probe] Detected local pot shader upgrade: {Desc}",
+                    SkinMaterial.Describe(localPotMaterial));
+                OnPotShaderUpgraded();
+                yield break;
+            }
+
+            _potShaderWatchRoutine = null;
+        }
+
+        private void OnPotShaderUpgraded()
+        {
+            LocalSkinReader.ReadResult potResult;
+            if (SkinReader.TryReadSlot(SkinConstants.PotSlot, out potResult))
+            {
+                var changed = !_hasAnnouncedPotState ||
+                    !_lastAnnouncedPotState.Hash.Equals(potResult.State.Hash) ||
+                    Mathf.Abs(_lastAnnouncedPotState.Goldness - potResult.State.Goldness) > GoldnessReannounceEpsilon;
+                if (changed)
+                {
+                    _lastAnnouncedPotState = potResult.State;
+                    _hasAnnouncedPotState = true;
+                    SkinSync.Announce(potResult.State, potResult.Payload);
+                }
+            }
+
+            if (PlayerManager == null)
+            {
+                return;
+            }
+
+            // 已出生的远端实例在 shader 升级前可能已克隆了旧材质副本，这里逐个同步并重绘罐子槽位。
+            foreach (var player in PlayerManager.Players)
+            {
+                var remote = player as RemotePlayer;
+                if (remote == null)
+                {
+                    continue;
+                }
+
+                ApplySlotForRemote(remote, SkinConstants.PotSlot);
             }
         }
+#endif
 
         private void OnRemotePlayerInstanceCreated(RemotePlayerInstanceCreatedEvent e)
         {
@@ -102,19 +216,26 @@ namespace GOILauncher.Multiplayer.Unity.Skin
             // 每个槽位各自处理：可能罐子清单到了、身体还没到（或反之）。
             for (var i = 0; i < SkinConstants.Slots.Length; i++)
             {
-                var slot = SkinConstants.Slots[i];
-                SkinState state;
-                byte[] payload;
-                if (SkinSync.TryGetSkin(e.PlayerId, slot, out state, out payload))
-                {
-                    Apply(remote, state, payload);
-                    continue;
-                }
-
-                // 清单还没到，但实例现在就要露面：它是从池子里借的，上面还留着前一个使用者的贴图，
-                // 而模板自带的又是本地玩家的贴图。两种都不能给别人看，先画原版。
-                remote.ApplySkin(slot, VanillaSkins.Get(slot), UnknownGoldness, false);
+                ApplySlotForRemote(remote, SkinConstants.Slots[i]);
             }
+        }
+
+        private void ApplySlotForRemote(RemotePlayer remote, byte slot)
+        {
+            SkinState state;
+            byte[] payload;
+            if (SkinSync.TryGetSkin(remote.Id, slot, out state, out payload))
+            {
+                Apply(remote, state, payload);
+                return;
+            }
+
+            // 清单还没到，但实例现在就要露面：它是从池子里借的，上面还留着前一个使用者的贴图，
+            // 而模板自带的又是本地玩家的贴图。两种都不能给别人看，先画原版。
+            var templateMaterial = slot == SkinConstants.PotSlot
+                ? FindLocalSharedMaterial(slot)
+                : null;
+            remote.ApplySkin(slot, VanillaSkins.Get(slot), UnknownGoldness, false, templateMaterial);
         }
 
         private void OnPlayerSkinReceived(PlayerSkinReceivedEvent e)
@@ -148,18 +269,24 @@ namespace GOILauncher.Multiplayer.Unity.Skin
             // 诊断（Debug 级，平时不刷）：写前后各取一次材质描述，用来看金度到底有没有
             // 落到真正显示的那张贴图上。判读方法见 docs/agent/game-runtime.md 的 Pot Skin。
             var material = FindMaterial(remote.transform, state.Slot, false);
-            Logger.Debug("[skin-probe] p{PlayerId} slot{Slot} gold={Goldness} custom={Custom} BEFORE {Desc}",
-                remote.Id, state.Slot, state.Goldness, state.HasTexture, SkinMaterial.Describe(material));
+            var templateMaterial = state.Slot == SkinConstants.PotSlot
+                ? FindLocalSharedMaterial(state.Slot)
+                : null;
+            bool hasCustomTexture;
+            var texture = ResolveTexture(state, payload, out hasCustomTexture);
 
-            if (!remote.ApplySkin(state.Slot, ResolveTexture(state, payload), state.Goldness, state.HasTexture))
+            Logger.Debug("[skin-probe] p{PlayerId} slot{Slot} gold={Goldness} custom={Custom} resolvedCustom={ResolvedCustom} BEFORE {Desc}",
+                remote.Id, state.Slot, state.Goldness, state.HasTexture, hasCustomTexture, SkinMaterial.Describe(material));
+
+            if (!remote.ApplySkin(state.Slot, texture, state.Goldness, hasCustomTexture, templateMaterial))
             {
                 Logger.Warn("Remote instance of player {PlayerId} has no renderer at {Path} for slot {Slot}, " +
                     "skin not applied.", remote.Id, GameConstants.SkinMeshPath(state.Slot), state.Slot);
             }
             else
             {
-                Logger.Debug("[skin-probe] p{PlayerId} slot{Slot} gold={Goldness} custom={Custom} AFTER  {Desc}",
-                    remote.Id, state.Slot, state.Goldness, state.HasTexture, SkinMaterial.Describe(material));
+                Logger.Debug("[skin-probe] p{PlayerId} slot{Slot} gold={Goldness} custom={Custom} resolvedCustom={ResolvedCustom} AFTER  {Desc}",
+                    remote.Id, state.Slot, state.Goldness, state.HasTexture, hasCustomTexture, SkinMaterial.Describe(material));
             }
 
             if (!_localProbeLogged)
@@ -171,6 +298,12 @@ namespace GOILauncher.Multiplayer.Unity.Skin
 
             // 贴到实例上之后再扫：现在没人在用的那些才是真的可以扔了。
             PruneTextures();
+        }
+
+        private Material FindLocalSharedMaterial(byte slot)
+        {
+            var player = GameManager == null ? null : GameManager.Player;
+            return player == null ? null : FindMaterial(player.transform, slot, true);
         }
 
         /// <summary>
@@ -219,8 +352,9 @@ namespace GOILauncher.Multiplayer.Unity.Skin
             return shared ? renderer.sharedMaterial : renderer.material;
         }
 
-        private Texture2D ResolveTexture(SkinState state, byte[] payload)
+        private Texture2D ResolveTexture(SkinState state, byte[] payload, out bool hasCustomTexture)
         {
+            hasCustomTexture = false;
             if (!state.HasTexture)
             {
                 return VanillaSkins.Get(state.Slot);
@@ -229,12 +363,13 @@ namespace GOILauncher.Multiplayer.Unity.Skin
             Texture2D texture;
             if (_textures.TryGetValue(state.Hash, out texture) && texture != null)
             {
+                hasCustomTexture = true;
                 return texture;
             }
 
             if (payload == null)
             {
-                // 字节还在路上，先画原版；到了会再发一次事件。
+                // 字节还在路上，或服务端回报 Unavailable，先画原版；字节到了会再发一次事件。
                 return VanillaSkins.Get(state.Slot);
             }
 
@@ -245,6 +380,7 @@ namespace GOILauncher.Multiplayer.Unity.Skin
             }
 
             _textures[state.Hash] = texture;
+            hasCustomTexture = true;
             return texture;
         }
 

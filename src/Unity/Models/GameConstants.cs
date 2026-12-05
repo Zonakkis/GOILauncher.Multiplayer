@@ -28,12 +28,18 @@ namespace GOILauncher.Multiplayer.Unity.Models
         public const string GoldnessProperty = "_Goldness";
 
         /// <summary>
-        /// Android 版罐子材质（Substance <c>ProceduralMaterial</c>）上控制金罐的 procedural input 名。
+        /// Android 原版罐子材质（Substance <c>ProceduralMaterial</c>）上控制金罐的 procedural input 名。
         /// 注意没有下划线，且要靠 <c>SetProceduralFloat</c>/<c>GetProceduralFloat</c> 读写、再
         /// <c>RebuildTextures</c> 才生效——把金色烘进生成的贴图里，与 <see cref="GoldnessProperty"/>
         /// 是两套机制（见 docs/agent/game-runtime.md 的 Pot Skin）。
         /// </summary>
         public const string GoldnessProceduralInput = "Goldness";
+
+        /// <summary>
+        /// Android MGC 的 <c>GoldPotFix</c> 从 <c>potblend.unity3d</c> 加载并赋给罐子 <c>_MainTex</c>
+        /// 的原版黑罐底图名。用于在读取本地皮肤时识别该内置底图，避免打包为可读贴图时被误判为自定义皮肤。
+        /// </summary>
+        public const string MgcVanillaPotTextureName = "CastIron_Base_Color";
 
         /// <summary>
         /// 皮肤槽位 → 它对应的 MeshRenderer 相对 <c>Player</c> 根的路径。
