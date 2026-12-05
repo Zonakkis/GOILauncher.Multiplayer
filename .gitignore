@@ -153,14 +153,6 @@ src/DedicatedServer/React/node_modules/
 src/DedicatedServer/wwwroot/
 *.tsbuildinfo
 
-src/UniverseLib/
-
-##################################################
-# Decompiled game code
-##################################################
-lib/**/Assembly-CSharp/
-lib/**/MGCModpack/
-
 ##################################################
 # Agent
 ##################################################

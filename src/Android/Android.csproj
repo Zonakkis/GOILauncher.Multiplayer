@@ -22,14 +22,10 @@
     <ProjectReference Include="..\Unity\Unity.csproj" />
   </ItemGroup>
 
-  <!-- dll路径 -->
-  <PropertyGroup>
-    <GameLib>..\..\lib\Android\MGC-1.28.0</GameLib>
-  </PropertyGroup>
-
+  <!-- Autofac 所需的 DLL -->
   <ItemGroup>
     <Reference Include="System.Runtime.Serialization">
-      <HintPath>$(GameLib)\System.Runtime.Serialization.dll</HintPath>
+      <HintPath>..\..\lib\System.Runtime.Serialization.dll</HintPath>
       <Private>True</Private>
     </Reference>
   </ItemGroup>
