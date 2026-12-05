@@ -3,6 +3,12 @@ using BepInEx.Configuration;
 
 namespace GOILauncher.Multiplayer.UI.Config
 {
+    public enum UiThemeMode
+    {
+        Light,
+        Dark
+    }
+
     /// <summary>
     /// 联机设置的唯一所有者，存在宿主的配置文件里。怎么存是宿主这一层的事：core 不认识本类，
     /// 键名、类型、默认值和解析容错也都交给 BepInEx 的 ConfigFile，这里只补两条它不管的规矩——
@@ -31,6 +37,7 @@ namespace GOILauncher.Multiplayer.UI.Config
         public const int DefaultClientPort = 9027;
         public const int DefaultServerPort = 9027;
         public const bool DefaultHideServerPage = true;
+        public const UiThemeMode DefaultTheme = UiThemeMode.Light;
 
         public const int MinPort = 1;
         public const int MaxPort = 65535;
@@ -42,6 +49,7 @@ namespace GOILauncher.Multiplayer.UI.Config
         private readonly ConfigEntry<int> _clientPort;
         private readonly ConfigEntry<int> _serverPort;
         private readonly ConfigEntry<bool> _hideServerPage;
+        private readonly ConfigEntry<UiThemeMode> _theme;
 
         public MultiplayerSettings(ConfigFile config)
         {
@@ -61,6 +69,8 @@ namespace GOILauncher.Multiplayer.UI.Config
                 "服务端页启动端口输入框的初值。");
             _hideServerPage = config.Bind(Section, "HideServerPage", DefaultHideServerPage,
                 "隐藏“服务端”页签。只影响主面板上看不看得到这个页签，内嵌服务端仍然照常加载。");
+            _theme = config.Bind(Section, "Theme", DefaultTheme,
+                "桌面联机界面主题（Light 浅色 / Dark 深色）。");
         }
 
         public event Action<string> PlayerNameChanged;
@@ -107,6 +117,12 @@ namespace GOILauncher.Multiplayer.UI.Config
         public bool HideServerPage
         {
             get { return _hideServerPage.Value; }
+        }
+
+        /// <summary>桌面联机界面主题。默认浅色。</summary>
+        public UiThemeMode Theme
+        {
+            get { return NormalizeTheme(_theme.Value); }
         }
 
         /// <summary>
@@ -176,6 +192,16 @@ namespace GOILauncher.Multiplayer.UI.Config
             Save();
         }
 
+        public void SetTheme(UiThemeMode theme)
+        {
+            UiThemeMode value = NormalizeTheme(theme);
+            if (_theme.Value == value)
+                return;
+
+            _theme.Value = value;
+            Save();
+        }
+
         public void SetServerPort(int port)
         {
             RequireValidPort(port);
@@ -217,6 +243,11 @@ namespace GOILauncher.Multiplayer.UI.Config
         private static int NormalizePort(int port, int defaultValue)
         {
             return IsValidPort(port) ? port : defaultValue;
+        }
+
+        private static UiThemeMode NormalizeTheme(UiThemeMode theme)
+        {
+            return Enum.IsDefined(typeof(UiThemeMode), theme) ? theme : DefaultTheme;
         }
     }
 }

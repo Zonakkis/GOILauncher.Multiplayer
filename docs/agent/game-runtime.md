@@ -200,12 +200,13 @@ PU 侧没有像素副本，编码必然失败——**"没装皮肤"走的正是�
 - 设置完全归宿主：所有者是 `MultiplayerSettings`（`src/Desktop/Config`，`GOILauncher.Multiplayer.UI.Config`）。core 一层不认识它，`src/Unity` 里没有任何设置类型。
 - 落盘用 BepInEx 的 `ConfigFile`（`Plugin.Config`，节名 `Multiplayer`）。键名、类型、默认值、解析容错和写文件都归它，`MultiplayerSettings` 只补两条它不管的规矩：端口范围，和“清空主机名等于回到默认值”。
 - 换回 `ConfigFile` 的代价是这套设置只存在于 PC 宿主。以前放在 `src/Unity` 是为了三个平台共用一份键名和默认值，现在认定的边界是“怎么存是宿主自己的事”：以后的 Android / iOS 宿主各自实现自己的存储，core 不掺和。
-- 目前有六项：
+- 目前有七项：
 
   | 键 | 类型 | 默认 | 说明 |
   |---|---|---|---|
   | `Enabled` | bool | `true` | 联机开关。唯一真值是宿主持有的 `MultiplayerCore` 实例是否为 null，宿主每次加载与销毁后回写这里，所以它同时决定下次启动要不要自动加载 |
   | `HideServerPage` | bool | `true` | 隐藏主面板上的“服务端”页签。纯 UI 可见性：`ServerPage` 照旧构造与 `Bind`，内嵌服务端照常能加载 |
+  | `Theme` | `UiThemeMode` | `Light` | 桌面联机界面主题（`Light` 浅色 / `Dark` 深色）。启动时初始化共享主题信号，设置页切换即落盘并热切换所有浮层 |
   | `PlayerName` | string | （空） | 客户端页“名字”输入框的初值；空表示还没填，连接会被客户端页拦下 |
   | `ClientHost` | string | `127.0.0.1` | 客户端页“服务器地址”输入框的初值 |
   | `ClientPort` | int | `9027` | 客户端页“端口”输入框的初值 |

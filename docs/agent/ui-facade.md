@@ -108,7 +108,7 @@ UI 一侧多一跳：玩家列表每行的传送按钮点击后只发 `PlayerLis
 
 ## MultiplayerSettings
 
-`GOILauncher.Multiplayer.UI.Config.MultiplayerSettings` 是持久化设置的唯一所有者，整个住在宿主这一层：core 不认识这个类型，也没有为设置留任何端口。怎么存是宿主的事，PC 宿主直接用 BepInEx 的 `ConfigFile`（`Multiplayer` 节下的 `Enabled` / `PlayerName` / `ClientHost` / `ClientPort` / `ServerPort` / `HideServerPage`），键名、类型、解析容错都交给它，这里只补两条它不管的规矩——端口的合法范围，和“清空主机名等于回到默认值”。
+`GOILauncher.Multiplayer.UI.Config.MultiplayerSettings` 是持久化设置的唯一所有者，整个住在宿主这一层：core 不认识这个类型，也没有为设置留任何端口。怎么存是宿主的事，PC 宿主直接用 BepInEx 的 `ConfigFile`（`Multiplayer` 节下的 `Enabled` / `PlayerName` / `ClientHost` / `ClientPort` / `ServerPort` / `HideServerPage` / `Theme`），键名、类型、解析容错都交给它，这里只补两条它不管的规矩——端口的合法范围，和“清空主机名等于回到默认值”。
 
 以前反过来：设置归 `src/Unity`，只把“字节落到哪”抽成 `ISettingsStore`，理由是 BepInEx 只存在于 PC 宿主、平台无关层要能读同一套设置。现在还没有第二个宿主，这套抽象换来了一个 Unity 层的 `MultiplayerCore.Settings` 入口，代价比收益大，所以 `ISettingsStore` / `FileSettingsStore` 一起删了。Android / iOS 宿主真要出现，各写各的设置类型，共享的是语义而不是实现。
 

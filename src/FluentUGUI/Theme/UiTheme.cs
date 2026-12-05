@@ -140,7 +140,7 @@ public sealed class UiTheme
     private static Color Rgba(float r, float g, float b, float a = 1f) =>
         new Color { r = r, g = g, b = b, a = a };
 
-    /// <summary>桌面端默认深色主题：中性炭灰阶梯 + 高不透明度防游戏杂色透底 + 克制细边框。</summary>
+    /// <summary>深色磨砂主题：中性炭灰阶梯 + 高不透明度防游戏杂色透底 + 克制细边框。</summary>
     public static UiTheme DarkFrosted { get; } = new(
         isLight: false,
         backdrop: Rgba(0.02f, 0.02f, 0.04f, 0.62f),

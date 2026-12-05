@@ -46,7 +46,7 @@ public class Plugin : BaseUnityPlugin
 
         _settings = new MultiplayerSettings(Config);
         _logTarget = new BepInExTarget(Logger);
-        _theme = Signal.Of(UiTheme.DarkFrosted);
+        _theme = Signal.Of(MultiplayerOverlay.ResolveTheme(_settings.Theme));
 
         _multiplayerOverlay = new MultiplayerOverlay(_settings, _theme);
         _chatHudOverlay = new ChatHudOverlay(_theme, () => _multiplayerOverlay != null && _multiplayerOverlay.BlocksGameplayShortcuts);

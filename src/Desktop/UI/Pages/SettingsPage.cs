@@ -17,8 +17,8 @@ internal sealed class SettingsPage
 {
     private static readonly UiTheme[] ThemeOptions =
     [
-        UiTheme.DarkFrosted,
-        UiTheme.LightFrosted
+        UiTheme.LightFrosted,
+        UiTheme.DarkFrosted
     ];
 
     private readonly MultiplayerSettings _settings;
@@ -54,6 +54,7 @@ internal sealed class SettingsPage
     public void RefreshFromSettings()
     {
         _hideServerPage.Value = _settings.HideServerPage;
+        _theme.Value = MultiplayerOverlay.ResolveTheme(_settings.Theme);
         _playerName.Value = _settings.PlayerName;
         _clientHost.Value = _settings.ClientHost;
         _clientPort.Value = PortInputHelper.FormatPort(_settings.ClientPort);
@@ -92,8 +93,9 @@ internal sealed class SettingsPage
                             title: "界面主题",
                             subtitle: "即时切换所有联机面板与浮层的配色方案",
                             control: Dropdown(
-                                _theme,
+                                Val<UiTheme>.From(_theme),
                                 ThemeOptions,
+                                OnThemeSelected,
                                 labelSelector: t => t.IsLight ? "浅色" : "深色")
                                 .Width(148f)),
                     ])).Border(1f)),
@@ -183,6 +185,16 @@ internal sealed class SettingsPage
         _settings.SetHideServerPage(hide);
         _hideServerPage.Value = _settings.HideServerPage;
         HideServerPageToggled?.Invoke(_settings.HideServerPage);
+    }
+
+    private void OnThemeSelected(UiTheme selected)
+    {
+        if (selected == null)
+            return;
+
+        UiThemeMode mode = selected.IsLight ? UiThemeMode.Light : UiThemeMode.Dark;
+        _settings.SetTheme(mode);
+        _theme.Value = MultiplayerOverlay.ResolveTheme(_settings.Theme);
     }
 
     private void OnPlayerNameEndEdit(string value)

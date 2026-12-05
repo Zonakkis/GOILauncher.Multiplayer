@@ -70,6 +70,9 @@ internal sealed class MultiplayerOverlay : IDisposable
         _showServerTab.Value = !settings.HideServerPage;
     }
 
+    public static UiTheme ResolveTheme(UiThemeMode mode) =>
+        mode == UiThemeMode.Dark ? UiTheme.DarkFrosted : UiTheme.LightFrosted;
+
     public void EnsureCreated()
     {
         if (_root != null || _disposed)
