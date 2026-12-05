@@ -1,14 +1,15 @@
 using System;
-using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using FluentUGUI;
+using FluentUGUI.Core;
+using FluentUGUI.Reactive;
+using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.Client.Models;
-using GOILauncher.Multiplayer.Core.Data.Models;
 using GOILauncher.Multiplayer.Unity;
 using MGC.Managers;
 using MGC.ModSystem;
-using MGC.UI.Controls;
 using UnityEngine;
-using UnityEngine.UI;
+using static FluentUGUI.UI;
 
 namespace GOILauncher.Multiplayer.Android.UI;
 
@@ -26,12 +27,14 @@ internal sealed class ChatHudOverlay : IDisposable
     private const float HudWidth = 660f;
 
     private readonly Func<bool> _isPanelVisible;
+    private readonly Signal<UiTheme> _theme = Signal.Of(AndroidTheme.ResolveCurrent());
+    private readonly Signal<Color> _bubbleBg = Signal.Of(AndroidTheme.ResolveHudBubbleBackground());
+    private readonly ReactiveList<Message> _messages = new();
 
     private IMultiplayerClient _client;
-    private GameObject _canvasRoot;
+    private UiRoot _root;
     private GameObject _containerRoot;
     private CanvasGroup _canvasGroup;
-    private readonly List<HudRow> _rows = new List<HudRow>();
     private float _remainingVisible;
     private bool _themeSubscribed;
 
@@ -67,7 +70,7 @@ internal sealed class ChatHudOverlay : IDisposable
         _client.Disconnected -= OnDisconnected;
         _client = null;
 
-        ClearRows();
+        _messages.Clear();
         HideImmediate();
     }
 
@@ -81,64 +84,38 @@ internal sealed class ChatHudOverlay : IDisposable
 
         Unbind();
 
-        if (_canvasRoot != null)
-        {
-            _canvasRoot.SetActive(false);
-            UnityEngine.Object.Destroy(_canvasRoot);
-            _canvasRoot = null;
-        }
-
+        _root?.Dispose();
+        _root = null;
         _containerRoot = null;
         _canvasGroup = null;
-        _rows.Clear();
     }
 
     private void EnsureCreated()
     {
-        if (_canvasRoot != null)
+        if (_root != null)
             return;
 
-        _canvasRoot = new GameObject("GOILauncher_ChatHud");
-        Canvas canvas = _canvasRoot.AddComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = HudSortingOrder;
+        _theme.Value = AndroidTheme.ResolveCurrent();
+        _bubbleBg.Value = AndroidTheme.ResolveHudBubbleBackground();
 
-        CanvasScaler scaler = _canvasRoot.AddComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920f, 1080f);
-        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-        scaler.matchWidthOrHeight = 0.5f;
+        _root = UiRoot.Create(
+            BuildRoot(),
+            new UiRootOptions
+            {
+                Name = "GOILauncher_ChatHud",
+                SortingOrder = HudSortingOrder,
+                ReferenceResolution = new Vector2(1920f, 1080f),
+                MatchWidthOrHeight = 0.5f,
+                Theme = _theme,
+                Font = AndroidTheme.Font,
+                DontDestroyOnLoad = false,
+                EnsureEventSystem = false,
+                // 刻意不挂 GraphicRaycaster：保证游戏内划动挥锤完全穿透，零误触。
+                AddGraphicRaycaster = false
+            });
 
-        // 刻意不挂 GraphicRaycaster：保证游戏内划动挥锤完全穿透，零误触。
-
-        HudDriver driver = _canvasRoot.AddComponent<HudDriver>();
+        HudDriver driver = _root.CanvasObject.AddComponent<HudDriver>();
         driver.Tick = OnTick;
-
-        _containerRoot = MobileUiKit.CreateNode("Messages", _canvasRoot.transform);
-        RectTransform rt = _containerRoot.GetComponent<RectTransform>();
-        rt.anchorMin = new Vector2(0f, 0f);
-        rt.anchorMax = new Vector2(0f, 0f);
-        rt.pivot = new Vector2(0f, 0f);
-        rt.anchoredPosition = new Vector2(30f, 30f);
-        rt.sizeDelta = new Vector2(HudWidth, 0f);
-
-        MobileUiKit.AddVerticalLayout(
-            _containerRoot,
-            spacing: 8f,
-            controlHeight: true,
-            forceExpandHeight: false,
-            childAlignment: TextAnchor.LowerLeft);
-
-        ContentSizeFitter fitter = _containerRoot.AddComponent<ContentSizeFitter>();
-        fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
-        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-
-        _canvasGroup = _containerRoot.AddComponent<CanvasGroup>();
-        _canvasGroup.interactable = false;
-        _canvasGroup.blocksRaycasts = false;
-        _canvasGroup.alpha = 0f;
-
-        _containerRoot.SetActive(false);
 
         if (!_themeSubscribed)
         {
@@ -147,9 +124,50 @@ internal sealed class ChatHudOverlay : IDisposable
         }
     }
 
+    private UiNode BuildRoot()
+    {
+        return Stack(children:
+        [
+            Card(child: ForEach(_messages, BuildMessageBubble, spacing: 8f))
+                .Name("Messages")
+                .Bg(Color.clear)
+                .Radius(0f)
+                .RaycastTarget(false)
+                .FitContent(horizontal: false, vertical: true)
+                .Width(HudWidth)
+                .AnchorAlign(TextAnchor.LowerLeft, offset: new Vector2(30f, 30f))
+                .OnMounted(go =>
+                {
+                    _containerRoot = go;
+                    _canvasGroup = go.GetComponent<CanvasGroup>() ?? go.AddComponent<CanvasGroup>();
+                    _canvasGroup.interactable = false;
+                    _canvasGroup.blocksRaycasts = false;
+                    _canvasGroup.alpha = 0f;
+                    go.SetActive(false);
+                }),
+        ]).Fill();
+    }
+
+    private UiNode BuildMessageBubble(Message message)
+    {
+        MessageType type = message != null ? message.Type : MessageType.Player;
+
+        return Card(
+            padding: Insets.Symmetric(16f, 8f),
+            child: Label(FormatLine(message))
+                .Size(23)
+                .Color(ResolveMessageTextColor(type))
+                .Align(TextAnchor.MiddleLeft)
+                .Wrap())
+            .Name("HudMsg")
+            .Bg(_bubbleBg)
+            .Radius(14f)
+            .RaycastTarget(false);
+    }
+
     private void SeedRecentMessages()
     {
-        ClearRows();
+        _messages.Clear();
         if (_client == null || !_client.IsConnected)
         {
             HideImmediate();
@@ -193,77 +211,22 @@ internal sealed class ChatHudOverlay : IDisposable
 
     private void OnChatHistoryReset()
     {
-        ClearRows();
+        _messages.Clear();
         HideImmediate();
     }
 
     private void OnDisconnected(string reason)
     {
-        ClearRows();
+        _messages.Clear();
         HideImmediate();
     }
 
     private void AddMessageRow(Message message)
     {
-        while (_rows.Count >= MaxVisibleMessages)
-        {
-            HudRow oldest = _rows[0];
-            _rows.RemoveAt(0);
-            if (oldest.Root != null)
-            {
-                oldest.Root.SetActive(false);
-                UnityEngine.Object.Destroy(oldest.Root);
-            }
-        }
+        while (_messages.Count >= MaxVisibleMessages)
+            _messages.RemoveAt(0);
 
-        Color bgColor = ResolveBubbleBackground();
-        Color textColor = ResolveMessageTextColor(message.Type);
-
-        RoundedRect bubble = MobileUiKit.CreateRoundedPanel(
-            "HudMsg",
-            _containerRoot.transform,
-            bgColor,
-            radius: 14f,
-            strokeWidth: 0f,
-            strokeColor: null,
-            raycastTarget: false);
-        MobileUiKit.AddVerticalLayout(bubble.gameObject, spacing: 0f, padLeft: 16, padRight: 16, padTop: 8, padBottom: 8, forceExpandHeight: false);
-        MobileUiKit.SetLayout(bubble.gameObject, flexibleWidth: 1f, flexibleHeight: 0f);
-
-        Text label = MobileUiKit.CreateText(
-            "Text",
-            bubble.transform,
-            FormatLine(message),
-            fontSize: 23,
-            color: textColor,
-            alignment: TextAnchor.MiddleLeft,
-            fontStyle: FontStyle.Normal,
-            wrap: true);
-        ContentSizeFitter textFitter = label.gameObject.AddComponent<ContentSizeFitter>();
-        textFitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
-        textFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-        MobileUiKit.SetLayout(label.gameObject, flexibleWidth: 1f, flexibleHeight: 0f);
-
-        _rows.Add(new HudRow
-        {
-            Root = bubble.gameObject,
-            Background = bubble,
-            Label = label,
-            Type = message.Type
-        });
-    }
-
-    private void ClearRows()
-    {
-        for (int i = _rows.Count - 1; i >= 0; i--)
-        {
-            if (_rows[i].Root != null)
-            {
-                _rows[i].Root.SetActive(false);
-                UnityEngine.Object.Destroy(_rows[i].Root);
-            }
-        }
-        _rows.Clear();
+        _messages.Add(message);
     }
 
     private void TriggerVisible()
@@ -293,7 +256,7 @@ internal sealed class ChatHudOverlay : IDisposable
 
         bool suppressed = _client == null
             || !_client.IsConnected
-            || _rows.Count == 0
+            || _messages.Count == 0
             || ModActionGate.IsMenuOpen
             || (_isPanelVisible != null && _isPanelVisible());
 
@@ -330,34 +293,8 @@ internal sealed class ChatHudOverlay : IDisposable
 
     private void OnMgcThemeChanged(ThemeManager.ThemeColors _)
     {
-        Color bgColor = ResolveBubbleBackground();
-        for (int i = 0; i < _rows.Count; i++)
-        {
-            if (_rows[i].Background != null)
-                _rows[i].Background.SetFill(bgColor);
-            if (_rows[i].Label != null)
-                _rows[i].Label.color = ResolveMessageTextColor(_rows[i].Type);
-        }
-    }
-
-    private static Color ResolveBubbleBackground()
-    {
-        try
-        {
-            ThemeManager.ThemeColors current = ThemeManager.Current;
-            if (ThemeManager.IsThemed && current != null)
-            {
-                Color bg = current.CardItemBg;
-                bg.a = 0.72f;
-                return bg;
-            }
-        }
-        catch
-        {
-        }
-
-        // 默认浅色主题下采用深色半透明底，在雪山亮背景与夜空暗背景上都能看清。
-        return new Color(0.08f, 0.10f, 0.14f, 0.62f);
+        _theme.Value = AndroidTheme.ResolveCurrent();
+        _bubbleBg.Value = AndroidTheme.ResolveHudBubbleBackground();
     }
 
     private static Color ResolveMessageTextColor(MessageType type)
@@ -375,6 +312,9 @@ internal sealed class ChatHudOverlay : IDisposable
 
     private static string FormatLine(Message message)
     {
+        if (message == null)
+            return string.Empty;
+
         switch (message.Type)
         {
             case MessageType.Player:
@@ -386,14 +326,6 @@ internal sealed class ChatHudOverlay : IDisposable
             default:
                 return message.Content ?? string.Empty;
         }
-    }
-
-    private sealed class HudRow
-    {
-        public GameObject Root;
-        public RoundedRect Background;
-        public Text Label;
-        public MessageType Type;
     }
 
     private sealed class HudDriver : MonoBehaviour

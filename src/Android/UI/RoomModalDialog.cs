@@ -1,12 +1,15 @@
 using System;
 using System.Globalization;
+using FluentUGUI.Core;
+using FluentUGUI.Reactive;
+using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.Android.Config;
 using GOILauncher.Multiplayer.Core.Data.Constants;
 using GOILauncher.Multiplayer.Core.Data.Models;
 using GOILauncher.Multiplayer.Unity;
-using MGC.UI.Controls;
 using UnityEngine;
 using UnityEngine.UI;
+using static FluentUGUI.UI;
 
 namespace GOILauncher.Multiplayer.Android.UI;
 
@@ -22,31 +25,26 @@ internal sealed class RoomModalDialog
     private int _roomId;
     private bool _submitted;
 
-    private GameObject _modalRoot;
-    private Image _backdropImage;
-    private RoundedRect _cardBg;
-    private Text _heading;
-    private Text _subtitle;
-    private Text _statusText;
-    private GameObject _nameRow;
-    private GameObject _capacityRow;
-    private Text _nameLabel;
-    private Text _capacityLabel;
-    private Text _passwordLabel;
+    private readonly Signal<bool> _isOpen = Signal.Of(false);
+    private readonly Signal<string> _heading = Signal.Of(string.Empty);
+    private readonly Signal<string> _subtitle = Signal.Of(string.Empty);
+    private readonly Signal<string> _status = Signal.Of(string.Empty);
+    private readonly Signal<bool> _isErrorStatus = Signal.Of(true);
+    private readonly Signal<bool> _showRoomFields = Signal.Of(true);
+    private readonly Signal<string> _passwordPlaceholder = Signal.Of("输入房间密码");
+    private readonly Signal<string> _submitLabel = Signal.Of("确认");
+    private readonly Signal<string> _cancelLabel = Signal.Of("取消");
+    private readonly Signal<bool> _editable = Signal.Of(true);
+
+    private readonly Signal<string> _name = Signal.Of(string.Empty);
+    private readonly Signal<string> _capacity = Signal.Of("0");
+    private readonly Signal<string> _password = Signal.Of(string.Empty);
+
     private InputField _nameInput;
     private InputField _capacityInput;
     private InputField _passwordInput;
-    private RoundedRect _nameInputBg;
-    private RoundedRect _capacityInputBg;
-    private RoundedRect _passwordInputBg;
-    private Button _submitButton;
-    private Button _cancelButton;
-    private RoundedRect _submitBg;
-    private RoundedRect _cancelBg;
-    private Text _submitLabel;
-    private Text _cancelLabel;
 
-    public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
+    public bool IsOpen => _isOpen.Value;
 
     public event Action<bool> OpenChanged;
 
@@ -55,88 +53,108 @@ internal sealed class RoomModalDialog
         _showToast = showToast;
     }
 
-    public void CreateContent(Transform canvasRoot)
+    public UiNode Build(ISignal<UiTheme> themeSignal)
     {
-        MgcPalette theme = AndroidTheme.Current;
+        Computed<bool> hasSubtitle = _subtitle.Select(s => !string.IsNullOrEmpty(s));
+        Computed<bool> hasStatus = _status.Select(s => !string.IsNullOrEmpty(s));
+        Computed<Color> statusColor = Signal.Combine(_isErrorStatus, themeSignal, (isErr, t) =>
+            isErr ? t.StatusDanger : t.TextSecondary);
 
-        // 遮罩与弹窗卡片作为兄弟节点，避免点击卡片空白处事件冒泡到遮罩 Button 误关弹窗。
-        _modalRoot = MobileUiKit.CreateNode("RoomModalRoot", canvasRoot);
-        MobileUiKit.Stretch(_modalRoot);
+        return Stack(children:
+        [
+            Panel()
+                .Name("RoomModalBackdrop")
+                .Bg(t => t.ModalBackdrop)
+                .OnClick(() =>
+                {
+                    if (!_submitted)
+                        Close();
+                })
+                .Fill(),
 
-        GameObject backdrop = MobileUiKit.CreateFlatPanel("RoomModalBackdrop", _modalRoot.transform, theme.ModalBackdrop, raycastTarget: true);
-        _backdropImage = backdrop.GetComponent<Image>();
-        MobileUiKit.Stretch(backdrop);
-        Button backdropButton = backdrop.AddComponent<Button>();
-        backdropButton.transition = Selectable.Transition.None;
-        backdropButton.onClick.AddListener(() =>
-        {
-            if (!_submitted)
-                Close();
-        });
+            Card(
+                padding: Insets.LTRB(34f, 30f, 34f, 30f),
+                child: Column(spacing: 18f, children:
+                [
+                    Label(_heading).Size(32).Bold(),
+                    Label(_subtitle).Size(24).Secondary().Wrap().Visible(hasSubtitle),
 
-        _cardBg = MobileUiKit.CreateRoundedPanel("RoomModalCard", _modalRoot.transform, theme.WindowBg,
-            radius: 26f, strokeWidth: 0f, strokeColor: null, raycastTarget: true);
-        GameObject card = _cardBg.gameObject;
-        RectTransform cardRt = card.GetComponent<RectTransform>();
-        cardRt.anchorMin = new Vector2(0.5f, 0.5f);
-        cardRt.anchorMax = new Vector2(0.5f, 0.5f);
-        cardRt.pivot = new Vector2(0.5f, 0.5f);
-        cardRt.sizeDelta = new Vector2(800f, 0f);
-        cardRt.anchoredPosition = Vector2.zero;
+                    Row(spacing: 16f, crossAlign: CrossAxisAlign.Center, children:
+                    [
+                        Label("房间名").Secondary().Width(136f),
+                        TextInput(_name, placeholder: $"最多 {RoomConstants.MaxNameLength} 个字符")
+                            .NoBorder()
+                            .Padding(Insets.Symmetric(18f, 6f))
+                            .MaxLength(RoomConstants.MaxNameLength)
+                            .Enabled(_editable)
+                            .OnMounted(go => _nameInput = go.GetComponent<InputField>())
+                            .Height(62f)
+                            .Flex(1),
+                    ]).Visible(_showRoomFields),
 
-        MobileUiKit.AddVerticalLayout(card, spacing: 18f, padLeft: 34, padRight: 34, padTop: 30, padBottom: 30);
-        ContentSizeFitter fitter = card.AddComponent<ContentSizeFitter>();
-        fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
-        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+                    Row(spacing: 16f, crossAlign: CrossAxisAlign.Center, children:
+                    [
+                        Label("人数上限").Secondary().Width(136f),
+                        TextInput(_capacity, placeholder: "0 表示不限")
+                            .NoBorder()
+                            .Padding(Insets.Symmetric(18f, 6f))
+                            .IntegerOnly()
+                            .MaxLength(4)
+                            .Enabled(_editable)
+                            .OnMounted(go => _capacityInput = go.GetComponent<InputField>())
+                            .Height(62f)
+                            .Flex(1),
+                    ]).Visible(_showRoomFields),
 
-        _heading = MobileUiKit.CreateText("Heading", card.transform, string.Empty, 32, theme.TextPrimary, TextAnchor.MiddleLeft, FontStyle.Bold);
-        MobileUiKit.SetLayout(_heading.gameObject, minHeight: 42f, preferredHeight: 42f, flexibleHeight: 0f);
+                    Row(spacing: 16f, crossAlign: CrossAxisAlign.Center, children:
+                    [
+                        Label("密码").Secondary().Width(136f),
+                        TextInput(_password, placeholder: _passwordPlaceholder)
+                            .NoBorder()
+                            .Padding(Insets.Symmetric(18f, 6f))
+                            .Password()
+                            .MaxLength(RoomConstants.MaxPasswordLength)
+                            .Enabled(_editable)
+                            .OnMounted(go => _passwordInput = go.GetComponent<InputField>())
+                            .Height(62f)
+                            .Flex(1),
+                    ]),
 
-        _subtitle = MobileUiKit.CreateText("Subtitle", card.transform, string.Empty, 24, theme.TextSecondary, TextAnchor.MiddleLeft, FontStyle.Normal, wrap: true);
-        MobileUiKit.SetLayout(_subtitle.gameObject, minHeight: 32f, preferredHeight: 32f, flexibleHeight: 0f);
+                    Label(_status)
+                        .Size(24)
+                        .Color(statusColor)
+                        .Wrap()
+                        .Visible(hasStatus),
 
-        _nameInput = CreateFieldRow(card.transform, "Name", "房间名", $"最多 {RoomConstants.MaxNameLength} 个字符",
-            InputField.ContentType.Standard, RoomConstants.MaxNameLength, out _nameRow, out _nameLabel, out _nameInputBg);
-        _capacityInput = CreateFieldRow(card.transform, "Capacity", "人数上限", "0 表示不限",
-            InputField.ContentType.IntegerNumber, 4, out _capacityRow, out _capacityLabel, out _capacityInputBg);
-        _passwordInput = CreateFieldRow(card.transform, "Password", "密码", "输入房间密码",
-            InputField.ContentType.Password, RoomConstants.MaxPasswordLength, out _, out _passwordLabel, out _passwordInputBg);
-
-        _statusText = MobileUiKit.CreateText("Status", card.transform, string.Empty, 24, theme.StatusDanger, TextAnchor.MiddleLeft, FontStyle.Normal, wrap: true);
-        MobileUiKit.SetLayout(_statusText.gameObject, minHeight: 32f, preferredHeight: 32f, flexibleHeight: 0f);
-        _statusText.gameObject.SetActive(false);
-
-        GameObject buttonRow = MobileUiKit.CreateNode("Buttons", card.transform);
-        MobileUiKit.AddHorizontalLayout(buttonRow, spacing: 16f, forceExpandWidth: true, forceExpandHeight: false, childAlignment: TextAnchor.MiddleLeft);
-        MobileUiKit.SetLayout(buttonRow, minHeight: 64f, preferredHeight: 64f, flexibleHeight: 0f);
-
-        _cancelButton = MobileUiKit.CreateRoundedButton("Cancel", buttonRow.transform, "取消", theme.ButtonIdleBg,
-            Close, out _cancelBg, out _cancelLabel, fontSize: 27, height: 64f, radius: 22f, textColor: theme.TextPrimary);
-        _submitButton = MobileUiKit.CreateRoundedButton("Submit", buttonRow.transform, "确认", theme.Highlight,
-            Submit, out _submitBg, out _submitLabel, fontSize: 27, height: 64f, radius: 22f, textColor: theme.TextOnHighlight);
-
-        _modalRoot.SetActive(false);
-    }
-
-    public void ApplyTheme(MgcPalette theme)
-    {
-        if (_modalRoot == null)
-            return;
-
-        _backdropImage.color = theme.ModalBackdrop;
-        _cardBg.SetFill(theme.WindowBg);
-        _heading.color = theme.TextPrimary;
-        _subtitle.color = theme.TextSecondary;
-
-        ApplyFieldTheme(_nameLabel, _nameInput, _nameInputBg, theme);
-        ApplyFieldTheme(_capacityLabel, _capacityInput, _capacityInputBg, theme);
-        ApplyFieldTheme(_passwordLabel, _passwordInput, _passwordInputBg, theme);
-
-        _cancelBg.SetFill(theme.ButtonIdleBg);
-        _cancelLabel.color = theme.TextPrimary;
-
-        _submitBg.SetFill(theme.Highlight);
-        _submitLabel.color = theme.TextOnHighlight;
+                    Row(spacing: 16f, children:
+                    [
+                        Button(_cancelLabel, Close)
+                            .Bg(t => t.ButtonBg)
+                            .TextColor(t => t.TextPrimary)
+                            .FontSize(27)
+                            .Radius(22f)
+                            .Height(64f)
+                            .Flex(1),
+                        Button(_submitLabel, Submit)
+                            .Primary()
+                            .FontSize(27)
+                            .Radius(22f)
+                            .Enabled(_editable)
+                            .Height(64f)
+                            .Flex(1),
+                    ]),
+                ]))
+                .Name("RoomModalCard")
+                .Bg(t => t.WindowBg)
+                .Radius(t => CornerRadius.All(t.RadiusWindow))
+                .RaycastTarget(true)
+                .FitContent(horizontal: false, vertical: true)
+                .Width(800f)
+                .AnchorAlign(TextAnchor.MiddleCenter),
+        ])
+        .Name("RoomModalRoot")
+        .Fill()
+        .Visible(_isOpen);
     }
 
     public void Bind(IMultiplayerClient client)
@@ -169,10 +187,10 @@ internal sealed class RoomModalDialog
 
         _operation = RoomOperation.Create;
         _roomId = 0;
-        _heading.text = "创建房间";
-        SetSubtitle(null);
-        _nameInput.text = string.Empty;
-        _capacityInput.text = "0";
+        _heading.Value = "创建房间";
+        _subtitle.Value = string.Empty;
+        _name.Value = string.Empty;
+        _capacity.Value = "0";
         Open();
     }
 
@@ -187,10 +205,10 @@ internal sealed class RoomModalDialog
 
         _operation = RoomOperation.Update;
         _roomId = current.Id;
-        _heading.text = "编辑房间";
-        SetSubtitle(null);
-        _nameInput.text = current.Name;
-        _capacityInput.text = current.MaxPlayers.ToString(CultureInfo.InvariantCulture);
+        _heading.Value = "编辑房间";
+        _subtitle.Value = string.Empty;
+        _name.Value = current.Name;
+        _capacity.Value = current.MaxPlayers.ToString(CultureInfo.InvariantCulture);
         Open();
     }
 
@@ -201,56 +219,49 @@ internal sealed class RoomModalDialog
 
         _operation = RoomOperation.Join;
         _roomId = room.Id;
-        _heading.text = "加入房间";
+        _heading.Value = "加入房间";
         string maxText = room.MaxPlayers == 0 ? "∞" : room.MaxPlayers.ToString(CultureInfo.InvariantCulture);
-        SetSubtitle($"{room.Name}  ·  {room.PlayerCount} / {maxText} 人");
+        _subtitle.Value = $"{room.Name}  ·  {room.PlayerCount} / {maxText} 人";
         Open();
     }
 
     public void Close()
     {
-        bool wasOpen = IsOpen;
+        bool wasOpen = _isOpen.Value;
         _submitted = false;
-        if (_passwordInput != null)
-        {
-            _passwordInput.DeactivateInputField();
-            _passwordInput.text = string.Empty;
-        }
-        if (_nameInput != null)
-            _nameInput.DeactivateInputField();
-        if (_capacityInput != null)
-            _capacityInput.DeactivateInputField();
+        _password.Value = string.Empty;
+        Deactivate(_passwordInput);
+        Deactivate(_nameInput);
+        Deactivate(_capacityInput);
 
-        if (_modalRoot != null)
-            _modalRoot.SetActive(false);
-
+        _isOpen.Value = false;
         if (wasOpen)
             OpenChanged?.Invoke(false);
     }
 
-    private bool CanOpen => _client != null && _client.IsConnected && _client.CurrentRoom != null && !_client.IsRoomOperationPending;
+    private bool CanOpen =>
+        _client != null
+        && _client.IsConnected
+        && _client.CurrentRoom != null
+        && !_client.IsRoomOperationPending;
 
     private void Open()
     {
         _submitted = false;
-        _passwordInput.text = string.Empty;
-        SetStatus(null, AndroidTheme.Current.StatusDanger);
+        _password.Value = string.Empty;
+        SetStatus(null, isError: true);
 
         bool isJoin = _operation == RoomOperation.Join;
-        _nameRow.SetActive(!isJoin);
-        _capacityRow.SetActive(!isJoin);
-
-        SetPlaceholder(_passwordInput, isJoin
+        _showRoomFields.Value = !isJoin;
+        _passwordPlaceholder.Value = isJoin
             ? "请输入房间密码"
-            : _operation == RoomOperation.Update ? "留空表示不修改密码" : "留空表示不设密码");
+            : _operation == RoomOperation.Update ? "留空表示不修改密码" : "留空表示不设密码";
+        _submitLabel.Value = isJoin ? "加入房间" : _operation == RoomOperation.Create ? "创建并加入" : "保存修改";
 
-        _submitLabel.text = isJoin ? "加入房间" : _operation == RoomOperation.Create ? "创建并加入" : "保存修改";
-
-        bool wasOpen = IsOpen;
-        _modalRoot.SetActive(true);
-        _modalRoot.transform.SetAsLastSibling();
         RefreshControls();
 
+        bool wasOpen = _isOpen.Value;
+        _isOpen.Value = true;
         if (!wasOpen)
             OpenChanged?.Invoke(true);
     }
@@ -260,56 +271,58 @@ internal sealed class RoomModalDialog
         if (_submitted || _client == null || !_client.IsConnected || _client.IsRoomOperationPending)
             return;
 
-        MgcPalette theme = AndroidTheme.Current;
         int maxPlayers = 0;
-        string trimmedName = MultiplayerSettings.TrimOrEmpty(_nameInput.text);
+        string trimmedName = MultiplayerSettings.TrimOrEmpty(_name.Value);
         if (_operation != RoomOperation.Join)
         {
             if (trimmedName.Length == 0)
             {
-                SetStatus("房间名不能为空。", theme.StatusDanger);
+                SetStatus("房间名不能为空。", isError: true);
                 return;
             }
 
-            string capText = MultiplayerSettings.TrimOrEmpty(_capacityInput.text);
+            string capText = MultiplayerSettings.TrimOrEmpty(_capacity.Value);
             if (capText.Length > 0
                 && (!int.TryParse(capText, NumberStyles.Integer, CultureInfo.InvariantCulture, out maxPlayers)
                     || maxPlayers < 0))
             {
-                SetStatus("人数上限必须是非负整数，0 表示不限。", theme.StatusDanger);
+                SetStatus("人数上限必须是非负整数，0 表示不限。", isError: true);
                 return;
             }
         }
 
         _submitted = true;
-        SetStatus("正在等待服务器确认...", theme.TextSecondary);
+        SetStatus("正在等待服务器确认...", isError: false);
         RefreshControls();
 
         if (_operation == RoomOperation.Create)
         {
-            _client.CreateRoom(trimmedName, _passwordInput.text, maxPlayers);
+            _client.CreateRoom(trimmedName, _password.Value, maxPlayers);
         }
         else if (_operation == RoomOperation.Join)
         {
-            _client.JoinRoom(_roomId, _passwordInput.text);
+            _client.JoinRoom(_roomId, _password.Value);
         }
         else
         {
-            RoomPasswordChange change = string.IsNullOrEmpty(_passwordInput.text)
+            RoomPasswordChange change = string.IsNullOrEmpty(_password.Value)
                 ? RoomPasswordChange.Keep
                 : RoomPasswordChange.Set;
-            _client.UpdateRoom(_roomId, trimmedName, maxPlayers, change, _passwordInput.text);
+            _client.UpdateRoom(_roomId, trimmedName, maxPlayers, change, _password.Value);
         }
     }
 
     private void RefreshControls()
     {
         bool editable = !_submitted;
-        _submitButton.interactable = editable;
-        _cancelLabel.text = editable ? "取消" : "关闭";
-        _nameInput.interactable = editable;
-        _capacityInput.interactable = editable;
-        _passwordInput.interactable = editable;
+        _editable.Value = editable;
+        _cancelLabel.Value = editable ? "取消" : "关闭";
+    }
+
+    private void SetStatus(string text, bool isError)
+    {
+        _isErrorStatus.Value = isError;
+        _status.Value = text ?? string.Empty;
     }
 
     private void OnDisconnected(string reason)
@@ -352,60 +365,14 @@ internal sealed class RoomModalDialog
             return;
         }
 
-        SetStatus(RoomUiText.FormatError(result.Error), AndroidTheme.Current.StatusDanger);
+        SetStatus(RoomUiText.FormatError(result.Error), isError: true);
         RefreshControls();
     }
 
-    private void SetSubtitle(string text)
+    private static void Deactivate(InputField input)
     {
-        _subtitle.text = text ?? string.Empty;
-        _subtitle.gameObject.SetActive(!string.IsNullOrEmpty(text));
-    }
-
-    private void SetStatus(string text, Color color)
-    {
-        _statusText.text = text ?? string.Empty;
-        _statusText.color = color;
-        _statusText.gameObject.SetActive(!string.IsNullOrEmpty(text));
-    }
-
-    private static void SetPlaceholder(InputField input, string text)
-    {
-        if (input != null && input.placeholder is Text placeholder)
-            placeholder.text = text ?? string.Empty;
-    }
-
-    private static void ApplyFieldTheme(Text label, InputField input, RoundedRect bg, MgcPalette theme)
-    {
-        label.color = theme.TextSecondary;
-        bg.SetFill(theme.InputBg);
-        input.caretColor = theme.TextPrimary;
-        if (input.textComponent != null)
-            input.textComponent.color = theme.TextPrimary;
-        if (input.placeholder is Text ph)
-            ph.color = theme.TextSecondary;
-    }
-
-    private static InputField CreateFieldRow(
-        Transform parent,
-        string id,
-        string label,
-        string placeholder,
-        InputField.ContentType contentType,
-        int characterLimit,
-        out GameObject row,
-        out Text labelText,
-        out RoundedRect inputBg)
-    {
-        row = MobileUiKit.CreateNode(id + "Row", parent);
-        MobileUiKit.AddHorizontalLayout(row, spacing: 16f, forceExpandWidth: false, forceExpandHeight: false, childAlignment: TextAnchor.MiddleLeft);
-        MobileUiKit.SetLayout(row, minHeight: 62f, preferredHeight: 62f, flexibleHeight: 0f);
-
-        labelText = MobileUiKit.CreateText(id + "Label", row.transform, label, 25, AndroidTheme.Current.TextSecondary, TextAnchor.MiddleLeft);
-        MobileUiKit.SetLayout(labelText.gameObject, minWidth: 136f, preferredWidth: 136f, flexibleWidth: 0f, minHeight: 62f, preferredHeight: 62f, flexibleHeight: 0f);
-
-        return MobileUiKit.CreateRoundedInputField(id + "Input", row.transform, placeholder, string.Empty,
-            out inputBg, fontSize: 25, height: 62f, radius: 14f, contentType: contentType, characterLimit: characterLimit);
+        if (input != null && input.isFocused)
+            input.DeactivateInputField();
     }
 }
 

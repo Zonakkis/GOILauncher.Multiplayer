@@ -1,54 +1,62 @@
 using System;
-using System.Collections.Generic;
+using FluentUGUI;
+using FluentUGUI.Core;
+using FluentUGUI.Reactive;
+using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.Android.Config;
 using GOILauncher.Multiplayer.Android.UI.Pages;
 using GOILauncher.Multiplayer.Unity;
 using MGC.Managers;
 using MGC.UI;
-using MGC.UI.Controls;
 using UnityEngine;
-using UnityEngine.UI;
+using static FluentUGUI.UI;
 
 namespace GOILauncher.Multiplayer.Android.UI;
 
 /// <summary>
-/// MGC 风格独立联机浮窗：无描边磨砂圆角主窗体，内置左侧胶囊导航 + 右侧内容区 + 居中模态弹窗，
-/// 实时跟随 <see cref="ThemeManager"/> 主题变化。
+/// MGC 风格独立联机浮窗：基于 FluentUGUI 构建的无描边磨砂圆角主窗体，
+/// 内置左侧胶囊导航 + 右侧内容区 + 居中模态弹窗 + 底部 Toast，实时跟随 <see cref="ThemeManager"/> 主题变化。
 /// </summary>
 internal sealed class MultiplayerPanel : IDisposable
 {
     private const int PanelSortingOrder = 31500;
     private const float ToastDurationSeconds = 3f;
 
+    private enum NavTab
+    {
+        Connection,
+        Server,
+        Rooms,
+        Players,
+        Chat,
+        Settings
+    }
+
     private readonly Func<IGameManager> _getGameManager;
-    private readonly List<NavEntry> _pages = new List<NavEntry>();
+    private readonly MultiplayerSettings _settings;
+
+    private readonly Signal<UiTheme> _theme = Signal.Of(AndroidTheme.ResolveCurrent());
+    private readonly Signal<NavTab> _activeTab = Signal.Of(NavTab.Connection);
+    private readonly Signal<bool> _showServerTab = Signal.Of(!MultiplayerSettings.DefaultHideServerPage);
+    private readonly Signal<string> _toastMessage = Signal.Of(string.Empty);
+    private readonly Signal<bool> _toastVisible = Signal.Of(false);
 
     private readonly RoomModalDialog _roomDialog;
     private readonly ConnectionPage _connectionPage;
+    private readonly ServerPage _serverPage;
     private readonly RoomListPage _roomListPage;
     private readonly PlayerListPage _playerListPage;
     private readonly ChatPage _chatPage;
+    private readonly SettingsPage _settingsPage;
 
     private IMultiplayerClient _client;
-    private GameObject _canvasRoot;
-    private GameObject _panelOverlayRoot;
-    private Image _backdropImage;
-    private RoundedRect _windowBg;
-    private RoundedRect _closeBtnBg;
-    private Text _titleText;
-    private Text _headerStatusText;
-    private Text _closeBtnLabel;
-    private Transform _navContainer;
-    private Transform _pageContainer;
-    private RoundedRect _toastBg;
-    private Text _toastText;
+    private IMultiplayerServer _server;
+    private UiRoot _root;
     private float _toastRemaining;
-
-    private int _activePageIndex = -1;
     private Rigidbody2D _blockedCursorBody;
     private bool _themeSubscribed;
 
-    public bool IsVisible => _panelOverlayRoot != null && _panelOverlayRoot.activeSelf;
+    public bool IsVisible => _root != null && _root.IsVisible;
 
     public bool IsBound => _client != null;
 
@@ -56,6 +64,7 @@ internal sealed class MultiplayerPanel : IDisposable
 
     public MultiplayerPanel(string logCategory, MultiplayerSettings settings, Func<IGameManager> getGameManager)
     {
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _getGameManager = getGameManager;
 
         _roomDialog = new RoomModalDialog(ShowToast);
@@ -63,121 +72,97 @@ internal sealed class MultiplayerPanel : IDisposable
             logCategory,
             settings,
             ShowToast,
-            OnConnectionStatusChanged);
-        _roomListPage = new RoomListPage(_roomDialog, ShowToast);
-        _playerListPage = new PlayerListPage(ShowToast, () => SetVisible(false));
-        _chatPage = new ChatPage(ShowToast);
+            OnConnectionStatusChanged,
+            _theme);
+        _serverPage = new ServerPage(logCategory, settings, ShowToast, _theme);
+        _roomListPage = new RoomListPage(_roomDialog, ShowToast, _theme);
+        _playerListPage = new PlayerListPage(ShowToast, () => SetVisible(false), _theme);
+        _chatPage = new ChatPage(ShowToast, _theme);
+        _settingsPage = new SettingsPage(settings);
+        _settingsPage.HideServerPageToggled += OnHideServerPageToggled;
+
+        _showServerTab.Value = !settings.HideServerPage;
     }
 
     public void EnsureCreated()
     {
-        if (_canvasRoot != null)
+        if (_root != null)
             return;
 
-        MgcPalette theme = AndroidTheme.Current;
+        _theme.Value = AndroidTheme.ResolveCurrent();
 
-        _canvasRoot = new GameObject("GOILauncher_MultiplayerPanel");
-        Canvas canvas = _canvasRoot.AddComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = PanelSortingOrder;
+        _root = UiRoot.Create(
+            BuildRoot(),
+            new UiRootOptions
+            {
+                Name = "GOILauncher_MultiplayerPanel",
+                SortingOrder = PanelSortingOrder,
+                ReferenceResolution = new Vector2(1920f, 1080f),
+                MatchWidthOrHeight = 0.5f,
+                Theme = _theme,
+                Font = AndroidTheme.Font,
+                DontDestroyOnLoad = false,
+                EnsureEventSystem = true
+            });
 
-        CanvasScaler scaler = _canvasRoot.AddComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920f, 1080f);
-        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-        scaler.matchWidthOrHeight = 0.5f;
-
-        _canvasRoot.AddComponent<GraphicRaycaster>();
-
-        PanelDriver driver = _canvasRoot.AddComponent<PanelDriver>();
+        PanelDriver driver = _root.CanvasObject.AddComponent<PanelDriver>();
         driver.Tick = OnTick;
         driver.Destroyed = ReleaseCursorPhysics;
 
-        // 浮窗层根容器：遮罩与主窗体作为兄弟节点（而非父子），避免点击窗体空白处把事件冒泡到遮罩 Button 误关面板。
-        _panelOverlayRoot = MobileUiKit.CreateNode("OverlayRoot", _canvasRoot.transform);
-        MobileUiKit.Stretch(_panelOverlayRoot);
-
-        GameObject backdrop = MobileUiKit.CreateFlatPanel("Backdrop", _panelOverlayRoot.transform, theme.Backdrop, raycastTarget: true);
-        _backdropImage = backdrop.GetComponent<Image>();
-        MobileUiKit.Stretch(backdrop);
-        Button backdropBtn = backdrop.AddComponent<Button>();
-        backdropBtn.transition = Selectable.Transition.None;
-        backdropBtn.onClick.AddListener(() =>
-        {
-            if (!_roomDialog.IsOpen)
-                SetVisible(false);
-        });
-
-        // 居中磨砂圆角主面板（左侧导航内置在面板内，无多余描边）
-        _windowBg = MobileUiKit.CreateRoundedPanel("Window", _panelOverlayRoot.transform, theme.WindowBg,
-            radius: 26f, strokeWidth: 0f, strokeColor: null, raycastTarget: true);
-        GameObject window = _windowBg.gameObject;
-        RectTransform windowRt = window.GetComponent<RectTransform>();
-        windowRt.anchorMin = new Vector2(0.09f, 0.08f);
-        windowRt.anchorMax = new Vector2(0.91f, 0.92f);
-        windowRt.pivot = new Vector2(0.5f, 0.5f);
-        windowRt.offsetMin = Vector2.zero;
-        windowRt.offsetMax = Vector2.zero;
-
-        MobileUiKit.AddVerticalLayout(window, spacing: 14f, padLeft: 28, padRight: 28, padTop: 22, padBottom: 22, forceExpandHeight: false);
-
-        BuildHeader(window.transform, theme);
-        BuildBody(window.transform);
-
-        // 注册侧边栏导航页面
-        RegisterPage(_connectionPage);
-        RegisterPage(_roomListPage);
-        RegisterPage(_playerListPage);
-        RegisterPage(_chatPage);
-        SelectPage(0);
-
-        // 居中模态弹窗（作为兄弟层盖在主窗体之上）
-        _roomDialog.CreateContent(_panelOverlayRoot.transform);
-
-        // 画布内 Toast
-        BuildToast(_canvasRoot.transform, theme);
-
-        _panelOverlayRoot.SetActive(false);
+        _root.SetVisible(false);
 
         if (!_themeSubscribed)
         {
             ThemeManager.OnThemeChanged += OnMgcThemeChanged;
             _themeSubscribed = true;
         }
-
-        ApplyTheme(theme);
     }
 
-    public void Bind(IMultiplayerClient client)
+    public void Bind(IMultiplayerClient client, IMultiplayerServer server)
     {
-        if (client == null || _client != null)
+        if (client == null || server == null || _client != null || _server != null)
             throw new InvalidOperationException("MultiplayerPanel: Bind and Unbind must alternate.");
 
         _client = client;
-        BindChildren(client);
-        RefreshHeader();
+        _server = server;
+
+        _roomDialog.Bind(client);
+        _connectionPage.Bind(client);
+        _serverPage.Bind(server);
+        _roomListPage.Bind(client);
+        _playerListPage.Bind(client);
+        _chatPage.Bind(client);
     }
 
     public void Unbind()
     {
-        if (_client == null)
+        if (_client == null && _server == null)
             return;
 
         _client = null;
-        UnbindChildren();
+        _server = null;
+
+        _roomDialog.Unbind();
+        _connectionPage.Unbind();
+        _serverPage.Unbind();
+        _roomListPage.Unbind();
+        _playerListPage.Unbind();
+        _chatPage.Unbind();
 
         SetVisible(false);
-        RefreshHeader();
     }
 
-    public void SyncInputsFromSettings()
+    public void SyncFromSettings()
     {
         _connectionPage.SyncInputsFromSettings();
+        _serverPage.SyncInputsFromSettings();
+        _settingsPage.SyncFromSettings();
+        SetServerTabVisible(!_settings.HideServerPage);
     }
 
     public string FormatStatusSummary()
     {
-        return _connectionPage.FormatHeaderSummary();
+        return _connectionPage.FormatStatusSummary();
     }
 
     public void Toggle()
@@ -190,25 +175,22 @@ internal sealed class MultiplayerPanel : IDisposable
         if (visible)
             EnsureCreated();
 
-        if (_panelOverlayRoot == null)
+        if (_root == null)
             return;
 
         if (!visible)
-            _roomDialog.Close();
-
-        _panelOverlayRoot.SetActive(visible);
-        if (visible)
         {
-            _panelOverlayRoot.transform.SetAsLastSibling();
-            if (_toastBg != null)
-                _toastBg.transform.SetAsLastSibling();
-
-            ApplyTheme(AndroidTheme.Current);
-            if (_activePageIndex >= 0 && _activePageIndex < _pages.Count)
-                _pages[_activePageIndex].Page.Refresh();
+            _roomDialog.Close();
+            _toastVisible.Value = false;
+            _root.SetVisible(false);
+            ApplyCursorPhysicsState(false);
+            return;
         }
 
-        ApplyCursorPhysicsState(visible);
+        _theme.Value = AndroidTheme.ResolveCurrent();
+        _root.SetVisible(true);
+        RefreshActivePage();
+        ApplyCursorPhysicsState(true);
     }
 
     public void Dispose()
@@ -222,26 +204,8 @@ internal sealed class MultiplayerPanel : IDisposable
         Unbind();
         ReleaseCursorPhysics();
 
-        if (_canvasRoot != null)
-        {
-            _canvasRoot.SetActive(false);
-            UnityEngine.Object.Destroy(_canvasRoot);
-            _canvasRoot = null;
-        }
-
-        _panelOverlayRoot = null;
-        _backdropImage = null;
-        _windowBg = null;
-        _closeBtnBg = null;
-        _titleText = null;
-        _headerStatusText = null;
-        _closeBtnLabel = null;
-        _navContainer = null;
-        _pageContainer = null;
-        _toastBg = null;
-        _toastText = null;
-        _pages.Clear();
-        _activePageIndex = -1;
+        _root?.Dispose();
+        _root = null;
     }
 
     public void ShowToast(string message)
@@ -249,11 +213,10 @@ internal sealed class MultiplayerPanel : IDisposable
         if (string.IsNullOrEmpty(message))
             return;
 
-        if (IsVisible && _toastBg != null && _toastText != null)
+        if (IsVisible)
         {
-            _toastText.text = message;
-            _toastBg.gameObject.SetActive(true);
-            _toastBg.transform.SetAsLastSibling();
+            _toastMessage.Value = message;
+            _toastVisible.Value = true;
             _toastRemaining = ToastDurationSeconds;
             return;
         }
@@ -261,195 +224,203 @@ internal sealed class MultiplayerPanel : IDisposable
         ToastStack.Show(message, ToastDurationSeconds);
     }
 
-    private void BuildHeader(Transform windowRoot, MgcPalette theme)
+    private UiNode BuildRoot()
     {
-        GameObject header = MobileUiKit.CreateNode("Header", windowRoot);
-        MobileUiKit.AddHorizontalLayout(header, spacing: 18f, forceExpandHeight: false, childAlignment: TextAnchor.MiddleLeft);
-        MobileUiKit.SetLayout(header, minHeight: 56f, preferredHeight: 56f, flexibleHeight: 0f);
+        return Stack(children:
+        [
+            // 全屏半透明遮罩：点击主窗体外部关闭面板（模态弹窗打开时由弹窗层接管）
+            Panel()
+                .Name("Backdrop")
+                .Bg(t => t.Backdrop)
+                .OnClick(() =>
+                {
+                    if (!_roomDialog.IsOpen)
+                        SetVisible(false);
+                })
+                .Fill(),
 
-        _titleText = MobileUiKit.CreateText("Title", header.transform, "多人联机", 34, theme.TextPrimary, TextAnchor.MiddleLeft, FontStyle.Bold);
-        MobileUiKit.SetLayout(_titleText.gameObject, minWidth: 160f, preferredWidth: 170f, flexibleWidth: 0f, minHeight: 52f, preferredHeight: 52f, flexibleHeight: 0f);
+            // 居中磨砂圆角主面板（左侧导航内置在面板内，无描边）
+            Card(
+                padding: Insets.LTRB(28f, 22f, 28f, 22f),
+                child: Column(spacing: 14f, children:
+                [
+                    BuildHeader(),
+                    BuildBody(),
+                ]))
+                .Name("Window")
+                .Bg(t => t.WindowBg)
+                .Radius(t => CornerRadius.All(t.RadiusWindow))
+                .RaycastTarget(true)
+                .Anchor(new Vector2(0.09f, 0.08f), new Vector2(0.91f, 0.92f)),
 
-        _headerStatusText = MobileUiKit.CreateText("StatusSummary", header.transform, "● 未连接", 24, theme.TextSecondary, TextAnchor.MiddleLeft);
-        MobileUiKit.SetLayout(_headerStatusText.gameObject, flexibleWidth: 1f, minHeight: 48f, preferredHeight: 48f, flexibleHeight: 0f);
+            // 居中模态弹窗（作为兄弟层盖在主窗体之上）
+            _roomDialog.Build(_theme),
 
-        MobileUiKit.CreateRoundedButton("CloseButton", header.transform, "关闭", theme.ButtonIdleBg,
-            () => SetVisible(false), out _closeBtnBg, out _closeBtnLabel,
-            fontSize: 24, width: 120f, height: 50f, radius: 25f, textColor: theme.TextPrimary);
+            // 底部居中胶囊 Toast
+            Card(
+                padding: Insets.Symmetric(26f, 12f),
+                child: Label(_toastMessage)
+                    .Size(25)
+                    .Color(t => t.ToastText)
+                    .Align(TextAnchor.MiddleCenter))
+                .Name("PanelToast")
+                .Bg(t => t.ToastBg)
+                .Radius(26f)
+                .MinSize(280f, 60f)
+                .FitContent()
+                .AnchorAlign(TextAnchor.LowerCenter, offset: new Vector2(0f, 36f))
+                .Visible(_toastVisible),
+        ]).Fill();
     }
 
-    private void BuildBody(Transform windowRoot)
+    private UiNode BuildHeader()
     {
-        GameObject body = MobileUiKit.CreateNode("Body", windowRoot);
-        MobileUiKit.AddHorizontalLayout(body, spacing: 24f, forceExpandHeight: true);
-        MobileUiKit.SetLayout(body, minHeight: 200f, flexibleWidth: 1f, flexibleHeight: 1f);
-
-        // 内置左侧导航列（无边框，直接放 MGC 风格胶囊按钮）
-        GameObject sidebar = MobileUiKit.CreateNode("Sidebar", body.transform);
-        MobileUiKit.AddVerticalLayout(sidebar, spacing: 14f, padTop: 6);
-        MobileUiKit.SetLayout(sidebar, minWidth: 224f, preferredWidth: 224f, flexibleWidth: 0f, flexibleHeight: 1f);
-        _navContainer = sidebar.transform;
-
-        // 右侧页面承载区（无边框）
-        GameObject contentHost = MobileUiKit.CreateNode("PageContainer", body.transform);
-        MobileUiKit.SetLayout(contentHost, minHeight: 200f, flexibleWidth: 1f, flexibleHeight: 1f);
-        _pageContainer = contentHost.transform;
+        return Row(spacing: 18f, crossAlign: CrossAxisAlign.Center, children:
+        [
+            Label("多人联机").Title().Width(170f),
+            Label(Val<string>.From(_connectionPage.HeaderSummary))
+                .Size(24)
+                .Color(ThemeVal<Color>.From(_connectionPage.HeaderSummaryColor))
+                .Truncate()
+                .Flex(1),
+            Button("关闭", () => SetVisible(false))
+                .Bg(t => t.ButtonBg)
+                .TextColor(t => t.TextPrimary)
+                .FontSize(24)
+                .Radius(25f)
+                .Size(120f, 50f),
+        ]).Name("Header").Height(56f);
     }
 
-    private void BuildToast(Transform canvasRoot, MgcPalette theme)
+    private UiNode BuildBody()
     {
-        _toastBg = MobileUiKit.CreateRoundedPanel("PanelToast", canvasRoot, theme.ToastBg,
-            radius: 26f, strokeWidth: 0f, strokeColor: null, raycastTarget: false);
-        RectTransform rt = _toastBg.GetComponent<RectTransform>();
-        rt.anchorMin = new Vector2(0.5f, 0f);
-        rt.anchorMax = new Vector2(0.5f, 0f);
-        rt.pivot = new Vector2(0.5f, 0f);
-        rt.anchoredPosition = new Vector2(0f, 36f);
-        rt.sizeDelta = new Vector2(720f, 60f);
+        return Row(spacing: 24f, children:
+        [
+            // 左侧胶囊导航栏
+            Column(spacing: 14f, padding: Insets.LTRB(0f, 6f, 0f, 0f), children:
+            [
+                BuildNavButton(NavTab.Connection, "连接服务器"),
+                BuildNavButton(NavTab.Server, "建立服务器").Visible(_showServerTab),
+                BuildNavButton(NavTab.Rooms, "房间列表"),
+                BuildNavButton(NavTab.Players, "玩家列表"),
+                BuildNavButton(NavTab.Chat, "房间聊天"),
+                BuildNavButton(NavTab.Settings, "设置"),
+                Spacer(),
+            ]).Name("Sidebar").Width(224f),
 
-        _toastText = MobileUiKit.CreateText("ToastText", _toastBg.transform, string.Empty, 25, theme.ToastText, TextAnchor.MiddleCenter);
-        MobileUiKit.Stretch(_toastText.gameObject, 24f, 6f, 24f, 6f);
-
-        _toastBg.gameObject.SetActive(false);
+            // 右侧页面承载区
+            Stack(children:
+            [
+                Show(_activeTab.Select(t => t == NavTab.Connection), () => _connectionPage.Build()),
+                Show(_activeTab.Select(t => t == NavTab.Server), () => _serverPage.Build()),
+                Show(_activeTab.Select(t => t == NavTab.Rooms), () => _roomListPage.Build()),
+                Show(_activeTab.Select(t => t == NavTab.Players), () => _playerListPage.Build()),
+                Show(_activeTab.Select(t => t == NavTab.Chat), () => _chatPage.Build()),
+                Show(_activeTab.Select(t => t == NavTab.Settings), () => _settingsPage.Build()),
+            ]).Name("PageContainer").MinHeight(200f).Flex(1),
+        ]).Name("Body").MinHeight(200f).Flex(1);
     }
 
-    private void RegisterPage(IAndroidPage page)
+    private UiNode BuildNavButton(NavTab tab, string title)
     {
-        MgcPalette theme = AndroidTheme.Current;
-        int index = _pages.Count;
-        page.CreateContent(_pageContainer);
-        page.SetActive(false);
+        Computed<Color> bg = Signal.Combine(_activeTab, _theme, (active, t) =>
+            active == tab ? t.Primary : t.NavIdleBg);
+        Computed<Color> fg = Signal.Combine(_activeTab, _theme, (active, t) =>
+            active == tab
+                ? t.TextOnPrimary
+                : (t.IsLight ? t.TextPrimary : t.TextSecondary));
 
-        Button navButton = MobileUiKit.CreateRoundedButton(
-            "Nav_" + page.Title,
-            _navContainer,
-            page.Title,
-            theme.NavIdleBg,
-            () => SelectPage(index),
-            out RoundedRect navBg,
-            out Text navLabel,
-            fontSize: 26,
-            height: 66f,
-            radius: 33f,
-            textColor: theme.TextNavIdle);
-
-        _pages.Add(new NavEntry
-        {
-            Page = page,
-            Button = navButton,
-            Background = navBg,
-            Label = navLabel
-        });
+        return Button(title, () => SelectTab(tab))
+            .Name("Nav_" + tab)
+            .Bg(bg)
+            .TextColor(fg)
+            .FontSize(26)
+            .Radius(33f)
+            .Height(66f);
     }
 
-    private void SelectPage(int index)
+    private void SelectTab(NavTab target)
     {
-        if (index < 0 || index >= _pages.Count || index == _activePageIndex)
+        if (_activeTab.Value == target)
             return;
 
-        _activePageIndex = index;
-        RefreshNavStyles(AndroidTheme.Current);
+        _activeTab.Value = target;
+        RefreshActivePage();
     }
 
-    private void RefreshNavStyles(MgcPalette theme)
+    private void RefreshActivePage()
     {
-        for (int i = 0; i < _pages.Count; i++)
+        switch (_activeTab.Value)
         {
-            bool active = i == _activePageIndex;
-            NavEntry entry = _pages[i];
-            entry.Page.SetActive(active);
-            entry.Background.SetFill(active ? theme.Highlight : theme.NavIdleBg);
-            entry.Label.color = active ? theme.TextOnHighlight : theme.TextNavIdle;
-            entry.Label.fontStyle = active ? FontStyle.Bold : FontStyle.Normal;
+            case NavTab.Connection:
+                _connectionPage.Refresh();
+                break;
+            case NavTab.Server:
+                _serverPage.Refresh();
+                break;
+            case NavTab.Rooms:
+                _roomListPage.Refresh();
+                break;
+            case NavTab.Players:
+                _playerListPage.OnActivated();
+                break;
+            case NavTab.Chat:
+                _chatPage.OnActivated();
+                break;
+            case NavTab.Settings:
+                _settingsPage.SyncFromSettings();
+                break;
         }
+    }
+
+    private void OnHideServerPageToggled(bool hide)
+    {
+        SetServerTabVisible(!hide);
+    }
+
+    private void SetServerTabVisible(bool visible)
+    {
+        _showServerTab.Value = visible;
+        if (!visible && _activeTab.Value == NavTab.Server)
+            SelectTab(NavTab.Connection);
     }
 
     private void OnMgcThemeChanged(ThemeManager.ThemeColors _)
     {
-        ApplyTheme(AndroidTheme.Current);
-    }
-
-    private void ApplyTheme(MgcPalette theme)
-    {
-        if (_canvasRoot == null)
-            return;
-
-        _backdropImage.color = theme.Backdrop;
-        _windowBg.SetFill(theme.WindowBg);
-        _titleText.color = theme.TextPrimary;
-
-        _closeBtnBg.SetFill(theme.ButtonIdleBg);
-        _closeBtnLabel.color = theme.TextPrimary;
-
-        if (_toastBg != null)
-        {
-            _toastBg.SetFill(theme.ToastBg);
-            _toastText.color = theme.ToastText;
-        }
-
-        RefreshNavStyles(theme);
-        for (int i = 0; i < _pages.Count; i++)
-            _pages[i].Page.ApplyTheme(theme);
-
-        _roomDialog.ApplyTheme(theme);
-        RefreshHeader();
-    }
-
-    private void BindChildren(IMultiplayerClient client)
-    {
-        _roomDialog.Bind(client);
-        _connectionPage.Bind(client);
-        _roomListPage.Bind(client);
-        _playerListPage.Bind(client);
-        _chatPage.Bind(client);
-    }
-
-    private void UnbindChildren()
-    {
-        _roomDialog.Unbind();
-        _connectionPage.Unbind();
-        _roomListPage.Unbind();
-        _playerListPage.Unbind();
-        _chatPage.Unbind();
+        _theme.Value = AndroidTheme.ResolveCurrent();
     }
 
     private void OnConnectionStatusChanged()
     {
-        RefreshHeader();
         StatusChanged?.Invoke();
-    }
-
-    private void RefreshHeader()
-    {
-        if (_headerStatusText == null)
-            return;
-
-        MgcPalette theme = AndroidTheme.Current;
-        _headerStatusText.text = "● " + _connectionPage.FormatHeaderSummary();
-        _headerStatusText.color = _connectionPage.ResolveHeaderSummaryColor(theme);
     }
 
     private void OnTick()
     {
-        if (_toastBg != null && _toastBg.gameObject.activeSelf)
+        float dt = Time.unscaledDeltaTime;
+
+        if (_toastVisible.Value)
         {
-            _toastRemaining -= Time.unscaledDeltaTime;
+            _toastRemaining -= dt;
             if (_toastRemaining <= 0f)
-                _toastBg.gameObject.SetActive(false);
+                _toastVisible.Value = false;
         }
 
-        if (IsVisible)
-        {
-            ApplyCursorPhysicsState(true);
-            _playerListPage.Tick(Time.unscaledDeltaTime);
+        if (!IsVisible)
+            return;
 
-            if (Input.GetKeyDown(KeyCode.Escape))
-            {
-                if (_roomDialog.IsOpen)
-                    _roomDialog.Close();
-                else
-                    SetVisible(false);
-            }
+        ApplyCursorPhysicsState(true);
+        _playerListPage.Tick(dt, _activeTab.Value == NavTab.Players);
+
+        if (Input.GetKeyDown(KeyCode.Escape))
+        {
+            if (UiRoot.TryCloseActivePopup())
+                return;
+
+            if (_roomDialog.IsOpen)
+                _roomDialog.Close();
+            else
+                SetVisible(false);
         }
     }
 
@@ -472,14 +443,6 @@ internal sealed class MultiplayerPanel : IDisposable
         if (_blockedCursorBody != null && !_blockedCursorBody.simulated)
             _blockedCursorBody.simulated = true;
         _blockedCursorBody = null;
-    }
-
-    private sealed class NavEntry
-    {
-        public IAndroidPage Page;
-        public Button Button;
-        public RoundedRect Background;
-        public Text Label;
     }
 
     private sealed class PanelDriver : MonoBehaviour

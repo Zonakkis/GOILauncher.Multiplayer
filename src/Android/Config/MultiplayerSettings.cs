@@ -7,13 +7,15 @@ namespace GOILauncher.Multiplayer.Android.Config;
 /// <summary>
 /// Android 宿主的联机设置，持久化到 MGC 的 <see cref="ConfigService"/>（Mods/&lt;ModName&gt;/&lt;ModName&gt;.xml）。
 /// 语义与 Desktop 保持一致：PlayerName 允许为空（连接时拦下，不做兜底名）；
-/// ClientHost 留空恢复默认值；端口范围 1-65535。
+/// ClientHost 留空恢复默认值；端口范围 1-65535；HideServerPage 默认隐藏服务端页签。
 /// </summary>
 public sealed class MultiplayerSettings
 {
     public const string DefaultPlayerName = "";
     public const string DefaultClientHost = "127.0.0.1";
     public const int DefaultClientPort = 9027;
+    public const int DefaultServerPort = 9027;
+    public const bool DefaultHideServerPage = true;
 
     public const int MinPort = 1;
     public const int MaxPort = 65535;
@@ -22,6 +24,8 @@ public sealed class MultiplayerSettings
     private const string KeyPlayerName = "PlayerName";
     private const string KeyClientHost = "ClientHost";
     private const string KeyClientPort = "ClientPort";
+    private const string KeyServerPort = "ServerPort";
+    private const string KeyHideServerPage = "HideServerPage";
 
     private readonly string _ownerName;
 
@@ -34,6 +38,8 @@ public sealed class MultiplayerSettings
         PlayerName = DefaultPlayerName;
         ClientHost = DefaultClientHost;
         ClientPort = DefaultClientPort;
+        ServerPort = DefaultServerPort;
+        HideServerPage = DefaultHideServerPage;
     }
 
     public string PlayerName { get; private set; }
@@ -42,11 +48,17 @@ public sealed class MultiplayerSettings
 
     public int ClientPort { get; private set; }
 
+    public int ServerPort { get; private set; }
+
+    public bool HideServerPage { get; private set; }
+
     public void Reload()
     {
         PlayerName = TrimOrEmpty(ConfigService.Get(ConfigCategory.Mod, _ownerName, KeyPlayerName, DefaultPlayerName));
         ClientHost = NormalizeHost(ConfigService.Get(ConfigCategory.Mod, _ownerName, KeyClientHost, DefaultClientHost));
-        ClientPort = NormalizePort(ConfigService.Get(ConfigCategory.Mod, _ownerName, KeyClientPort, DefaultClientPort));
+        ClientPort = NormalizePort(ConfigService.Get(ConfigCategory.Mod, _ownerName, KeyClientPort, DefaultClientPort), DefaultClientPort);
+        ServerPort = NormalizePort(ConfigService.Get(ConfigCategory.Mod, _ownerName, KeyServerPort, DefaultServerPort), DefaultServerPort);
+        HideServerPage = ConfigService.Get(ConfigCategory.Mod, _ownerName, KeyHideServerPage, DefaultHideServerPage);
     }
 
     public void SetPlayerName(string playerName)
@@ -84,6 +96,29 @@ public sealed class MultiplayerSettings
         ConfigService.FlushAll();
     }
 
+    public void SetServerPort(int serverPort)
+    {
+        if (!IsValidPort(serverPort))
+            throw new ArgumentOutOfRangeException(nameof(serverPort), serverPort, InvalidPortMessage);
+
+        if (ServerPort == serverPort)
+            return;
+
+        ServerPort = serverPort;
+        ConfigService.Set(ConfigCategory.Mod, _ownerName, KeyServerPort, serverPort);
+        ConfigService.FlushAll();
+    }
+
+    public void SetHideServerPage(bool hideServerPage)
+    {
+        if (HideServerPage == hideServerPage)
+            return;
+
+        HideServerPage = hideServerPage;
+        ConfigService.Set(ConfigCategory.Mod, _ownerName, KeyHideServerPage, hideServerPage);
+        ConfigService.FlushAll();
+    }
+
     public void Save(string playerName, string clientHost, int clientPort)
     {
         if (!IsValidPort(clientPort))
@@ -105,6 +140,8 @@ public sealed class MultiplayerSettings
         ConfigService.Set(ConfigCategory.Mod, _ownerName, KeyPlayerName, PlayerName);
         ConfigService.Set(ConfigCategory.Mod, _ownerName, KeyClientHost, ClientHost);
         ConfigService.Set(ConfigCategory.Mod, _ownerName, KeyClientPort, ClientPort);
+        ConfigService.Set(ConfigCategory.Mod, _ownerName, KeyServerPort, ServerPort);
+        ConfigService.Set(ConfigCategory.Mod, _ownerName, KeyHideServerPage, HideServerPage);
     }
 
     public static bool IsValidPort(int port)
@@ -145,8 +182,8 @@ public sealed class MultiplayerSettings
         return normalizedFallback.Length > 0 ? normalizedFallback : DefaultClientHost;
     }
 
-    private static int NormalizePort(int port)
+    private static int NormalizePort(int port, int defaultValue)
     {
-        return IsValidPort(port) ? port : DefaultClientPort;
+        return IsValidPort(port) ? port : defaultValue;
     }
 }

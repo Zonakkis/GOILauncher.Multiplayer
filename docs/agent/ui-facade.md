@@ -72,7 +72,7 @@ UI 宿主仅通过四个入口访问联机业务与游戏运行时：
 ### Desktop Host（`src/Desktop`，BepInEx + FluentUGUI）
 
 - **唯一持有 `MultiplayerCore` 的类**：`Plugin`。启动时按 `MultiplayerSettings.Enabled` 决定是否自动 `Load()`；加载失败或卸载时均通过 `SyncLoadedState()` 将实际状态回写 `Enabled`。
-- **UI 框架**：使用仓库内声明式 Unity UI 库 `FluentUGUI`（`UiRoot` + `Signal<T>` / `ReactiveList<T>`），已完全替代早期 UniverseLib。
+- **UI 框架**：使用仓库内声明式 Unity UI 库 `FluentUGUI`（`UiRoot` + `Signal<T>` / `ReactiveList<T>`）。
 - **浮层组成**：
   - `MultiplayerOverlay`（F2 开关，不受联机加没加载限制，含左侧导航栏、客户端页 / 服务端页 / 设置页、内嵌模态 `RoomDialogOverlay` 与底部 Toast）；
   - `ChatHudOverlay`（随联机加载显隐）；
@@ -82,13 +82,14 @@ UI 宿主仅通过四个入口访问联机业务与游戏运行时：
   - 共 7 项：`Enabled`（bool，默认 `true`，实际加载状态的持久化镜像）、`HideServerPage`（bool，默认 `true`，仅隐藏左侧服务端导航项，不影响内嵌服加载）、`Theme`（`UiThemeMode`：`Light` / `Dark`，默认 `Light`）、`PlayerName`（默认空，允许为空并在连接时拦截）、`ClientHost`（默认 `127.0.0.1`，清空即回默认）、`ClientPort`（默认 `9027`）、`ServerPort`（默认 `9027`）。
   - 后四项为输入框默认值，设置页是唯一写入方，客户端/服务端页临时修改不回写；端口合法范围 `1–65535`，越界设值抛 `ArgumentOutOfRangeException`，配置文件手改越界读回默认值。
 
-### Android Host（`src/Android`，MGC Modpack）
+### Android Host（`src/Android`，MGC Modpack + FluentUGUI）
 
-- **唯一持有 `MultiplayerCore` 的类**：`MultiplayerMod`（继承 `MGC.ModSystem.ModBase`，`HotReload => true`），通过 MGC 动作面板注册“联机面板”入口与 Mod 设置页 `ModSettingsView`。
-- **仅客户端模式**：UI 仅绑定 `IMultiplayerClient`（`MultiplayerPanel` + `ChatHudOverlay`），不暴露内嵌服务端页。
+- **唯一持有 `MultiplayerCore` 的类**：`MultiplayerMod`（继承 `MGC.ModSystem.ModBase`，`HotReload => true`），通过 MGC 动作面板注册“联机面板”入口与 Mod 设置页 `ModSettingsView`（使用 MGC 原生 `UIControls` 与设置页保持一致）。
+- **UI 框架与浮层组成**：独立联机浮窗（`MultiplayerPanel`）与左下角聊天 HUD（`ChatHudOverlay`）使用仓库内 `FluentUGUI` 构建，实时将 MGC `ThemeManager` 主题色板映射为 `UiTheme` 推入主题信号实现热切换；`MultiplayerPanel` 同时绑定 `IMultiplayerClient` 与 `IMultiplayerServer`，包含 6 个左侧导航页签：`连接服务器`、`建立服务器`（受 `HideServerPage` 控制显隐）、`房间列表`、`玩家列表`、`房间聊天`、`设置`（仅含“常规 → 隐藏服务端”开关）。`ChatHudOverlay` 禁用 `GraphicRaycaster`（`AddGraphicRaycaster = false`）以保证触控完全穿透。
 - **切场景接管 `MultiplayerCore`（关键约束）**：MGC 的 `ModManager` 不是 `DontDestroyOnLoad`，切场景时旧实例只触发 `UnregisterEvents()` 而不触发 `OnUnload()`，随后新场景会重建新的 `MultiplayerMod` 实例。因此：
+  - `MultiplayerPanel` 与 `ChatHudOverlay` 创建 `UiRoot` 时均设 `DontDestroyOnLoad = false`；
   - `UnregisterEvents()` **只销毁并解绑旧场景的 UI**（`_chatHud.Dispose()` / `_panel.Dispose()`），**不销毁常驻的 `MultiplayerCore`**；
   - 新实例的 `OnLoad()` 优先检查并接管存活的 `MultiplayerCore.Current`，保持联机不断线；仅当用户真正关闭 Mod 触发 `OnUnload()` 时才 `Dispose()` 核心实例；
   - 初始化失败时读取 `MultiplayerCore.LastInitializeException` 在 `ModSettingsView` 与 Toast 中展示错误摘要与堆栈。
 - **配置（`Android/Config/MultiplayerSettings`，MGC `ConfigService`）**：
-  - 共 3 项：`PlayerName`（默认空）、`ClientHost`（默认 `127.0.0.1`）、`ClientPort`（默认 `9027`），校验与归一化语义与 Desktop 保持一致。
+  - 共 5 项：`PlayerName`（默认空）、`ClientHost`（默认 `127.0.0.1`）、`ClientPort`（默认 `9027`）、`ServerPort`（默认 `9027`）、`HideServerPage`（bool，默认 `true`，仅隐藏左侧「建立服务器」导航项，不影响内嵌服加载）；连接页与服务端页的输入均自动保存，端口校验与归一化语义与 Desktop 保持一致。

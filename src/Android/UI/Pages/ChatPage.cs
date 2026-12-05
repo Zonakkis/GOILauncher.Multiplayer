@@ -1,116 +1,91 @@
 using System;
-using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using FluentUGUI;
+using FluentUGUI.Core;
+using FluentUGUI.Reactive;
+using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.Android.Config;
 using GOILauncher.Multiplayer.Client.Models;
-using GOILauncher.Multiplayer.Core.Data.Models;
 using GOILauncher.Multiplayer.Unity;
-using MGC.UI.Controls;
 using UnityEngine;
 using UnityEngine.UI;
+using static FluentUGUI.UI;
 
 namespace GOILauncher.Multiplayer.Android.UI.Pages;
 
 /// <summary>
-/// MGC 风格房间聊天页：直接从 <see cref="IMultiplayerClient.ChatMessages"/> 渲染系统消息列表，不维护独立消息副本。
+/// MGC 风格房间聊天页：直接从 <see cref="IMultiplayerClient.ChatMessages"/> 渲染消息列表，不维护独立消息副本。
 /// </summary>
-internal sealed class ChatPage : IAndroidPage
+internal sealed class ChatPage
 {
     private readonly Action<string> _showToast;
+    private readonly ISignal<UiTheme> _theme;
 
     private IMultiplayerClient _client;
-    private Text _pageTitle;
-    private Text _roomBadgeText;
-    private RoundedRect _messageCardBg;
     private ScrollRect _scrollRect;
-    private Transform _listContent;
-    private Text _emptyText;
-    private InputField _messageInput;
-    private RoundedRect _messageInputBg;
-    private Button _sendButton;
-    private RoundedRect _sendBg;
-    private Text _sendLabel;
-    private readonly List<MessageRow> _rows = new List<MessageRow>();
 
-    public string Title => "房间聊天";
+    private readonly Signal<string> _roomBadge = Signal.Of("未启用");
+    private readonly Signal<string> _emptyMessage = Signal.Of("联机未启用");
+    private readonly ReactiveList<Message> _messages = new();
+    private readonly Signal<string> _inputText = Signal.Of(string.Empty);
+    private readonly Signal<bool> _inputReadOnly = Signal.Of(true);
+    private readonly Signal<bool> _canSend = Signal.Of(false);
 
-    public GameObject Root { get; private set; }
-
-    public ChatPage(Action<string> showToast)
+    public ChatPage(Action<string> showToast, ISignal<UiTheme> theme)
     {
         _showToast = showToast;
-    }
+        _theme = theme ?? throw new ArgumentNullException(nameof(theme));
 
-    public void CreateContent(Transform parent)
-    {
-        MgcPalette theme = AndroidTheme.Current;
-
-        Root = MobileUiKit.CreateNode("ChatPage", parent);
-        MobileUiKit.Stretch(Root);
-        MobileUiKit.AddVerticalLayout(Root, spacing: 14f, padTop: 6, padBottom: 6, forceExpandHeight: false);
-
-        // 顶部栏
-        GameObject header = MobileUiKit.CreateNode("Header", Root.transform);
-        MobileUiKit.AddHorizontalLayout(header, spacing: 16f, forceExpandHeight: false, childAlignment: TextAnchor.MiddleLeft);
-        MobileUiKit.SetLayout(header, minHeight: 50f, preferredHeight: 50f, flexibleHeight: 0f);
-
-        _pageTitle = MobileUiKit.CreateText("SectionTitle", header.transform, "房间聊天", 28, theme.TextPrimary, TextAnchor.MiddleLeft, FontStyle.Bold);
-        MobileUiKit.SetLayout(_pageTitle.gameObject, minWidth: 140f, preferredWidth: 150f, flexibleWidth: 0f, minHeight: 46f, preferredHeight: 46f, flexibleHeight: 0f);
-
-        _roomBadgeText = MobileUiKit.CreateText("RoomName", header.transform, string.Empty, 23, theme.TextSecondary, TextAnchor.MiddleRight);
-        MobileUiKit.SetLayout(_roomBadgeText.gameObject, flexibleWidth: 1f, minHeight: 42f, preferredHeight: 42f, flexibleHeight: 0f);
-
-        // 消息列表圆角卡片
-        _messageCardBg = MobileUiKit.CreateRoundedPanel("MessageCard", Root.transform, theme.CardBg,
-            radius: 18f, strokeWidth: 0f, strokeColor: null, raycastTarget: false);
-        MobileUiKit.AddVerticalLayout(_messageCardBg.gameObject, spacing: 0f, padLeft: 18, padRight: 18, padTop: 14, padBottom: 14, forceExpandHeight: true);
-        MobileUiKit.SetLayout(_messageCardBg.gameObject, minHeight: 200f, flexibleWidth: 1f, flexibleHeight: 1f);
-
-        _scrollRect = MobileUiKit.CreateVerticalScrollView("ChatScrollView", _messageCardBg.transform, out _listContent, spacing: 10f, padding: 6);
-
-        _emptyText = MobileUiKit.CreateText("EmptyState", _listContent, string.Empty, 24, theme.TextSecondary, TextAnchor.MiddleCenter);
-        MobileUiKit.SetLayout(_emptyText.gameObject, minHeight: 120f, preferredHeight: 120f, flexibleWidth: 1f, flexibleHeight: 0f);
-
-        // 底部输入行
-        GameObject inputRow = MobileUiKit.CreateNode("InputRow", Root.transform);
-        MobileUiKit.AddHorizontalLayout(inputRow, spacing: 14f, forceExpandHeight: false, childAlignment: TextAnchor.MiddleLeft);
-        MobileUiKit.SetLayout(inputRow, minHeight: 62f, preferredHeight: 62f, flexibleHeight: 0f);
-
-        _messageInput = MobileUiKit.CreateRoundedInputField("ChatInput", inputRow.transform, "输入聊天内容...",
-            string.Empty, out _messageInputBg, fontSize: 25, height: 62f, radius: 18f);
-
-        _sendButton = MobileUiKit.CreateRoundedButton("SendButton", inputRow.transform, "发送", theme.Highlight,
-            OnSendClicked, out _sendBg, out _sendLabel,
-            fontSize: 25, width: 144f, height: 62f, radius: 22f, textColor: theme.TextOnHighlight);
-
-        RebuildMessages();
         Refresh();
     }
 
-    public void ApplyTheme(MgcPalette theme)
+    public UiNode Build()
     {
-        if (Root == null)
-            return;
+        Computed<bool> hasEmpty = _emptyMessage.Select(m => !string.IsNullOrEmpty(m));
 
-        _pageTitle.color = theme.TextPrimary;
-        _roomBadgeText.color = theme.TextSecondary;
-        _messageCardBg.SetFill(theme.CardBg);
-        _emptyText.color = theme.TextSecondary;
+        return Column(spacing: 14f, padding: Insets.V(6f), children:
+        [
+            Row(spacing: 16f, crossAlign: CrossAxisAlign.Center, children:
+            [
+                Label("房间聊天").Heading().Width(150f),
+                Label(_roomBadge).Size(23).Secondary().Align(TextAnchor.MiddleRight).Truncate().Flex(1),
+            ]).Height(50f),
 
-        _messageInputBg.SetFill(theme.InputBg);
-        _messageInput.caretColor = theme.TextPrimary;
-        if (_messageInput.textComponent != null)
-            _messageInput.textComponent.color = theme.TextPrimary;
-        if (_messageInput.placeholder is Text ph)
-            ph.color = theme.TextSecondary;
+            Card(
+                padding: Insets.LTRB(18f, 14f, 18f, 14f),
+                child: FluentUGUI.UI.ScrollView(spacing: 10f, padding: Insets.All(6f), children:
+                [
+                    Label(_emptyMessage)
+                        .Size(24)
+                        .Secondary()
+                        .Align(TextAnchor.MiddleCenter)
+                        .Height(120f)
+                        .Visible(hasEmpty),
+                    ForEach(_messages, BuildMessageRow, spacing: 10f),
+                ])
+                .OnMounted(go => _scrollRect = go.GetComponent<ScrollRect>()))
+                .Name("MessageCard")
+                .MinHeight(200f)
+                .Flex(1),
 
-        _sendBg.SetFill(theme.Highlight);
-        _sendLabel.color = theme.TextOnHighlight;
+            Row(spacing: 14f, crossAlign: CrossAxisAlign.Center, children:
+            [
+                TextInput(_inputText, placeholder: "输入聊天内容...")
+                    .NoBorder()
+                    .Radius(18f)
+                    .Padding(Insets.Symmetric(18f, 6f))
+                    .ReadOnly(_inputReadOnly)
+                    .Height(62f)
+                    .Flex(1),
 
-        for (int i = 0; i < _rows.Count; i++)
-            _rows[i].Text.color = ResolveMessageColor(_rows[i].Type, theme);
-
-        Refresh();
+                Button("发送", OnSendClicked)
+                    .Primary()
+                    .FontSize(25)
+                    .Radius(22f)
+                    .Enabled(_canSend)
+                    .Size(144f, 62f),
+            ]).Height(62f),
+        ]).Name("ChatPage").Fill();
     }
 
     public void Bind(IMultiplayerClient client)
@@ -145,126 +120,80 @@ internal sealed class ChatPage : IAndroidPage
         Refresh();
     }
 
-    public void SetActive(bool active)
+    public void OnActivated()
     {
-        if (Root != null)
-            Root.SetActive(active);
-
-        if (active)
-        {
-            RebuildMessages();
-            Refresh();
-            ScrollToBottom();
-        }
+        RebuildMessages();
+        Refresh();
+        ScrollToBottom();
     }
 
     public void Refresh()
     {
-        if (Root == null)
-            return;
-
         bool canSend = _client != null && _client.IsConnected && _client.CurrentRoom != null;
         if (_client == null)
-            _roomBadgeText.text = "未启用";
+            _roomBadge.Value = "未启用";
         else if (!_client.IsConnected)
-            _roomBadgeText.text = "未连接";
+            _roomBadge.Value = "未连接";
         else if (_client.CurrentRoom == null)
-            _roomBadgeText.text = "正在进入房间...";
+            _roomBadge.Value = "正在进入房间...";
         else
-            _roomBadgeText.text = $"当前房间：{_client.CurrentRoom.Name}";
+            _roomBadge.Value = $"当前房间：{_client.CurrentRoom.Name}";
 
-        _messageInput.readOnly = !canSend;
-        if (!canSend && _messageInput.isFocused)
-            _messageInput.DeactivateInputField();
-
-        _sendButton.interactable = canSend;
+        _inputReadOnly.Value = !canSend;
+        _canSend.Value = canSend;
         RefreshEmptyState();
+    }
+
+    private UiNode BuildMessageRow(Message message)
+    {
+        MessageType type = message != null ? message.Type : MessageType.Player;
+        Computed<Color> color = _theme.Select(t => ResolveMessageColor(type, t));
+
+        return Label(FormatMessage(message))
+            .Size(24)
+            .Color(color)
+            .Align(TextAnchor.UpperLeft)
+            .Wrap();
     }
 
     private void RebuildMessages()
     {
-        if (_listContent == null)
-            return;
-
-        for (int i = _rows.Count - 1; i >= 0; i--)
-        {
-            if (_rows[i].Text != null)
-            {
-                _rows[i].Text.gameObject.SetActive(false);
-                UnityEngine.Object.Destroy(_rows[i].Text.gameObject);
-            }
-        }
-        _rows.Clear();
-
         if (_client == null)
         {
+            _messages.Clear();
             RefreshEmptyState();
             return;
         }
 
         ReadOnlyCollection<Message> messages = _client.ChatMessages;
-        if (messages != null)
-        {
-            for (int i = 0; i < messages.Count; i++)
-                AppendRow(messages[i]);
-        }
+        if (messages == null || messages.Count == 0)
+            _messages.Clear();
+        else
+            _messages.ReplaceAll(messages);
 
         RefreshEmptyState();
         ScrollToBottom();
     }
 
-    private void AppendRow(Message message)
-    {
-        if (message == null || _listContent == null)
-            return;
-
-        MgcPalette theme = AndroidTheme.Current;
-        string line = FormatMessage(message);
-
-        Text text = MobileUiKit.CreateText(
-            "Msg_" + _rows.Count,
-            _listContent,
-            line,
-            24,
-            ResolveMessageColor(message.Type, theme),
-            TextAnchor.UpperLeft,
-            FontStyle.Normal,
-            wrap: true);
-        ContentSizeFitter fitter = text.gameObject.AddComponent<ContentSizeFitter>();
-        fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
-        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-        MobileUiKit.SetLayout(text.gameObject, flexibleWidth: 1f, flexibleHeight: 0f);
-
-        _rows.Add(new MessageRow
-        {
-            Type = message.Type,
-            Text = text
-        });
-    }
-
     private void RefreshEmptyState()
     {
-        if (_emptyText == null)
-            return;
-
-        string msg = null;
         if (_client == null)
-            msg = "联机未启用";
-        else if (!_client.IsConnected && _rows.Count == 0)
-            msg = "未连接到服务器，连接后可与房间内玩家聊天。";
-        else if (_rows.Count == 0)
-            msg = "暂无聊天消息";
-
-        _emptyText.text = msg ?? string.Empty;
-        _emptyText.gameObject.SetActive(!string.IsNullOrEmpty(msg));
+            _emptyMessage.Value = "联机未启用";
+        else if (!_client.IsConnected && _messages.Count == 0)
+            _emptyMessage.Value = "未连接到服务器，连接后可与房间内玩家聊天。";
+        else if (_messages.Count == 0)
+            _emptyMessage.Value = "暂无聊天消息";
+        else
+            _emptyMessage.Value = string.Empty;
     }
 
     private void ScrollToBottom()
     {
-        if (_scrollRect == null || Root == null || !Root.activeInHierarchy)
+        if (_scrollRect == null || !_scrollRect.gameObject.activeInHierarchy || _scrollRect.content == null)
             return;
 
         Canvas.ForceUpdateCanvases();
+        LayoutRebuilder.ForceRebuildLayoutImmediate(_scrollRect.content);
         _scrollRect.verticalNormalizedPosition = 0f;
     }
 
@@ -276,24 +205,24 @@ internal sealed class ChatPage : IAndroidPage
             return;
         }
 
-        string text = MultiplayerSettings.TrimOrEmpty(_messageInput.text);
+        string text = MultiplayerSettings.TrimOrEmpty(_inputText.Value);
         if (text.Length == 0)
             return;
 
         _client.SendMessage(MessageType.Player, text);
-        _messageInput.text = string.Empty;
+        _inputText.Value = string.Empty;
     }
 
     private void OnChatMessageReceived(Message message)
     {
-        if (_listContent == null)
+        if (message == null)
             return;
 
         // 直接以 _client.ChatMessages 为权威来源：条数刚好递增 1 时增量追加，否则全量重绘。
         ReadOnlyCollection<Message> messages = _client?.ChatMessages;
-        if (messages != null && _rows.Count == messages.Count - 1)
+        if (messages != null && _messages.Count == messages.Count - 1)
         {
-            AppendRow(message);
+            _messages.Add(message);
             RefreshEmptyState();
             ScrollToBottom();
         }
@@ -322,6 +251,9 @@ internal sealed class ChatPage : IAndroidPage
 
     private static string FormatMessage(Message message)
     {
+        if (message == null)
+            return string.Empty;
+
         string time = message.DateTime.ToString("HH:mm:ss");
         switch (message.Type)
         {
@@ -336,7 +268,7 @@ internal sealed class ChatPage : IAndroidPage
         }
     }
 
-    private static Color ResolveMessageColor(MessageType type, MgcPalette theme)
+    private static Color ResolveMessageColor(MessageType type, UiTheme theme)
     {
         switch (type)
         {
@@ -347,11 +279,5 @@ internal sealed class ChatPage : IAndroidPage
             default:
                 return theme.TextPrimary;
         }
-    }
-
-    private sealed class MessageRow
-    {
-        public MessageType Type;
-        public Text Text;
     }
 }

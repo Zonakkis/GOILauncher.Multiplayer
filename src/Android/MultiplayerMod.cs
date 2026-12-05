@@ -59,7 +59,7 @@ public class MultiplayerMod : ModBase
         if (!_draftsInitialized)
         {
             _draftsInitialized = true;
-            _panel.SyncInputsFromSettings();
+            _panel.SyncFromSettings();
         }
     }
 
@@ -188,7 +188,7 @@ public class MultiplayerMod : ModBase
             return;
 
         if (!_panel.IsBound)
-            _panel.Bind(_core.MultiplayerClient);
+            _panel.Bind(_core.MultiplayerClient, _core.MultiplayerServer);
         if (!_chatHud.IsBound)
             _chatHud.Bind(_core.MultiplayerClient);
     }

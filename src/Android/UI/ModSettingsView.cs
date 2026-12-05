@@ -60,7 +60,7 @@ public sealed class ModSettingsView
             return;
 
         Transform container = _entryGroup.transform;
-        MobileUiKit.ClearChildren(container);
+        ClearChildren(container);
 
         Color secondary = ThemeManager.ThemedTextSecondary(Color.gray);
 
@@ -95,5 +95,22 @@ public sealed class ModSettingsView
 
         GUIUtility.systemCopyBuffer = _initErrorFull;
         ToastStack.Show("已复制完整错误日志到剪贴板");
+    }
+
+    private static void ClearChildren(Transform parent)
+    {
+        if (parent == null)
+            return;
+
+        for (int i = parent.childCount - 1; i >= 0; i--)
+        {
+            Transform child = parent.GetChild(i);
+            if (child == null)
+                continue;
+
+            child.gameObject.SetActive(false);
+            child.SetParent(null, false);
+            UnityEngine.Object.Destroy(child.gameObject);
+        }
     }
 }

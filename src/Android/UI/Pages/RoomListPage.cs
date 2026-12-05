@@ -1,113 +1,95 @@
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using FluentUGUI;
+using FluentUGUI.Core;
+using FluentUGUI.Reactive;
+using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.Core.Data.Models;
 using GOILauncher.Multiplayer.Unity;
-using MGC.UI.Controls;
 using UnityEngine;
-using UnityEngine.UI;
+using static FluentUGUI.UI;
 
 namespace GOILauncher.Multiplayer.Android.UI.Pages;
 
 /// <summary>
-/// MGC 移动端风格的房间列表页：
-/// 顶部定高胶囊操作条 + 无边框圆角房间卡片。
+/// MGC 移动端风格的房间列表页：顶部定高胶囊操作条 + 无边框圆角房间卡片。
 /// </summary>
-internal sealed class RoomListPage : IAndroidPage
+internal sealed class RoomListPage
 {
     private readonly RoomModalDialog _roomDialog;
     private readonly Action<string> _showToast;
+    private readonly ISignal<UiTheme> _theme;
 
     private IMultiplayerClient _client;
-    private Text _pageTitle;
-    private Button _createButton;
-    private Button _editButton;
-    private Button _leaveButton;
-    private Button _refreshButton;
-    private RoundedRect _createBg;
-    private RoundedRect _editBg;
-    private RoundedRect _leaveBg;
-    private RoundedRect _refreshBg;
-    private Text _createLabel;
-    private Text _editLabel;
-    private Text _leaveLabel;
-    private Text _refreshLabel;
-    private Transform _listContent;
-    private Text _emptyText;
-    private readonly List<RoomCard> _cards = new List<RoomCard>();
     private int _joiningRoomId;
 
-    public string Title => "房间列表";
+    private readonly ReactiveList<RoomInfo> _rooms = new();
+    private readonly Signal<int?> _currentRoomId = Signal.Of<int?>(null);
+    private readonly Signal<bool> _canOperate = Signal.Of(false);
+    private readonly Signal<bool> _showEdit = Signal.Of(false);
+    private readonly Signal<bool> _showLeave = Signal.Of(false);
+    private readonly Signal<string> _emptyMessage = Signal.Of("联机未启用");
 
-    public GameObject Root { get; private set; }
-
-    public RoomListPage(RoomModalDialog roomDialog, Action<string> showToast)
+    public RoomListPage(RoomModalDialog roomDialog, Action<string> showToast, ISignal<UiTheme> theme)
     {
-        _roomDialog = roomDialog;
+        _roomDialog = roomDialog ?? throw new ArgumentNullException(nameof(roomDialog));
         _showToast = showToast;
+        _theme = theme ?? throw new ArgumentNullException(nameof(theme));
+
         _roomDialog.OpenChanged += _ => Refresh();
-    }
-
-    public void CreateContent(Transform parent)
-    {
-        MgcPalette theme = AndroidTheme.Current;
-
-        Root = MobileUiKit.CreateNode("RoomListPage", parent);
-        MobileUiKit.Stretch(Root);
-        MobileUiKit.AddVerticalLayout(Root, spacing: 14f, padTop: 6, padBottom: 6, forceExpandHeight: false);
-
-        // 顶部定高操作条：flexibleHeight 必须为 0 且不 forceExpandHeight，避免按钮被纵向拉成高柱
-        GameObject toolbar = MobileUiKit.CreateNode("Toolbar", Root.transform);
-        MobileUiKit.AddHorizontalLayout(toolbar, spacing: 12f, forceExpandHeight: false, childAlignment: TextAnchor.MiddleLeft);
-        MobileUiKit.SetLayout(toolbar, minHeight: 56f, preferredHeight: 56f, flexibleHeight: 0f);
-
-        _pageTitle = MobileUiKit.CreateText("SectionTitle", toolbar.transform, "房间列表", 28, theme.TextPrimary, TextAnchor.MiddleLeft, FontStyle.Bold);
-        MobileUiKit.SetLayout(_pageTitle.gameObject, flexibleWidth: 1f, minHeight: 52f, preferredHeight: 52f, flexibleHeight: 0f);
-
-        _createButton = MobileUiKit.CreateRoundedButton("CreateRoom", toolbar.transform, "创建房间", theme.Highlight,
-            () => _roomDialog.ShowCreate(), out _createBg, out _createLabel,
-            fontSize: 24, width: 148f, height: 54f, radius: 22f, textColor: theme.TextOnHighlight);
-        _editButton = MobileUiKit.CreateRoundedButton("EditRoom", toolbar.transform, "编辑房间", theme.ButtonIdleBg,
-            () => _roomDialog.ShowEdit(), out _editBg, out _editLabel,
-            fontSize: 24, width: 148f, height: 54f, radius: 22f, textColor: theme.TextPrimary);
-        _leaveButton = MobileUiKit.CreateRoundedButton("LeaveRoom", toolbar.transform, "返回大厅", theme.CancelBg,
-            OnLeaveClicked, out _leaveBg, out _leaveLabel,
-            fontSize: 24, width: 148f, height: 54f, radius: 22f, textColor: theme.TextOnAction);
-        _refreshButton = MobileUiKit.CreateRoundedButton("RefreshRooms", toolbar.transform, "刷新", theme.ButtonIdleBg,
-            OnRefreshClicked, out _refreshBg, out _refreshLabel,
-            fontSize: 24, width: 112f, height: 54f, radius: 22f, textColor: theme.TextPrimary);
-
-        MobileUiKit.CreateVerticalScrollView("RoomScrollView", Root.transform, out _listContent, spacing: 12f, padding: 2);
-
-        _emptyText = MobileUiKit.CreateText("EmptyState", _listContent, string.Empty, 25, theme.TextSecondary, TextAnchor.MiddleCenter);
-        MobileUiKit.SetLayout(_emptyText.gameObject, minHeight: 160f, preferredHeight: 160f, flexibleWidth: 1f, flexibleHeight: 0f);
-
-        PopulateRooms();
         Refresh();
     }
 
-    public void ApplyTheme(MgcPalette theme)
+    public UiNode Build()
     {
-        if (Root == null)
-            return;
+        Computed<bool> hasEmpty = _emptyMessage.Select(m => !string.IsNullOrEmpty(m));
 
-        _pageTitle.color = theme.TextPrimary;
+        return Column(spacing: 14f, padding: Insets.V(6f), children:
+        [
+            Row(spacing: 12f, crossAlign: CrossAxisAlign.Center, children:
+            [
+                Label("房间列表").Heading().Flex(1),
+                Button("创建房间", () => _roomDialog.ShowCreate())
+                    .Primary()
+                    .FontSize(24)
+                    .Radius(22f)
+                    .Enabled(_canOperate)
+                    .Size(148f, 54f),
+                Button("编辑房间", () => _roomDialog.ShowEdit())
+                    .Bg(t => t.ButtonBg)
+                    .TextColor(t => t.TextPrimary)
+                    .FontSize(24)
+                    .Radius(22f)
+                    .Enabled(_canOperate)
+                    .Visible(_showEdit)
+                    .Size(148f, 54f),
+                Button("返回大厅", OnLeaveClicked)
+                    .Danger()
+                    .FontSize(24)
+                    .Radius(22f)
+                    .Enabled(_canOperate)
+                    .Visible(_showLeave)
+                    .Size(148f, 54f),
+                Button("刷新", OnRefreshClicked)
+                    .Bg(t => t.ButtonBg)
+                    .TextColor(t => t.TextPrimary)
+                    .FontSize(24)
+                    .Radius(22f)
+                    .Enabled(_canOperate)
+                    .Size(112f, 54f),
+            ]).Height(56f),
 
-        _createBg.SetFill(theme.Highlight);
-        _createLabel.color = theme.TextOnHighlight;
-
-        _editBg.SetFill(theme.ButtonIdleBg);
-        _editLabel.color = theme.TextPrimary;
-
-        _leaveBg.SetFill(theme.CancelBg);
-        _leaveLabel.color = theme.TextOnAction;
-
-        _refreshBg.SetFill(theme.ButtonIdleBg);
-        _refreshLabel.color = theme.TextPrimary;
-
-        _emptyText.color = theme.TextSecondary;
-        Refresh();
+            FluentUGUI.UI.ScrollView(spacing: 12f, padding: Insets.All(2f), children:
+            [
+                Label(_emptyMessage)
+                    .Secondary()
+                    .Align(TextAnchor.MiddleCenter)
+                    .Height(160f)
+                    .Visible(hasEmpty),
+                ForEach(_rooms, BuildRoomCard, spacing: 12f),
+            ]).Flex(1),
+        ]).Name("RoomListPage").Fill();
     }
 
     public void Bind(IMultiplayerClient client)
@@ -143,36 +125,91 @@ internal sealed class RoomListPage : IAndroidPage
         Refresh();
     }
 
-    public void SetActive(bool active)
-    {
-        if (Root != null)
-            Root.SetActive(active);
-
-        if (active)
-            Refresh();
-    }
-
     public void Refresh()
     {
-        if (Root == null)
-            return;
-
         bool canOperate = CanOperateRooms;
-        _createButton.interactable = canOperate;
-        _refreshButton.interactable = canOperate;
-
         RoomInfo current = _client?.CurrentRoom;
         bool isNonLobby = current != null && !current.IsLobby;
         bool isOwner = isNonLobby && current.OwnerPlayerId == _client.LocalPlayer.Id;
 
-        _editButton.gameObject.SetActive(isOwner);
-        _editButton.interactable = canOperate;
+        _currentRoomId.Value = current?.Id;
+        _canOperate.Value = canOperate;
+        _showEdit.Value = isOwner;
+        _showLeave.Value = isNonLobby;
 
-        _leaveButton.gameObject.SetActive(isNonLobby);
-        _leaveButton.interactable = canOperate;
+        if (_client == null)
+            _emptyMessage.Value = "联机未启用";
+        else if (!_client.IsConnected)
+            _emptyMessage.Value = "未连接到服务器，请先在「连接服务器」页连接。";
+        else if (_client.CurrentRoom == null)
+            _emptyMessage.Value = "正在同步房间列表...";
+        else if (_rooms.Count == 0)
+            _emptyMessage.Value = "暂无房间";
+        else
+            _emptyMessage.Value = string.Empty;
+    }
 
-        RefreshCards(current, canOperate);
-        RefreshEmptyState();
+    private UiNode BuildRoomCard(RoomInfo room)
+    {
+        string countText = FormatCount(room);
+        Computed<bool> isCurrent = _currentRoomId.Select(id => id.HasValue && id.Value == room.Id);
+
+        Computed<string> metaText = isCurrent.Select(curr =>
+            curr ? $"{countText} 人  ·  当前所在房间"
+            : room.IsFull ? $"{countText} 人  ·  房间已满"
+            : room.HasPassword ? $"{countText} 人  ·  需要密码"
+            : $"{countText} 人  ·  公开房间");
+
+        Computed<Color> metaColor = Signal.Combine(isCurrent, _theme, (curr, t) =>
+            curr ? t.StatusSuccess
+            : room.IsFull ? t.TextSecondary
+            : room.HasPassword ? t.StatusWarning
+            : t.TextSecondary);
+
+        Computed<bool> showJoin = isCurrent.Select(curr => !curr && !room.IsFull);
+        Computed<bool> showBadge = isCurrent.Select(curr => curr || room.IsFull);
+
+        Computed<string> badgeText = isCurrent.Select(curr => curr ? "当前房间" : "已满");
+        Computed<Color> badgeBg = Signal.Combine(isCurrent, _theme, (curr, t) =>
+            curr ? t.Primary : t.ButtonBg);
+        Computed<Color> badgeFg = Signal.Combine(isCurrent, _theme, (curr, t) =>
+            curr ? t.TextOnPrimary : t.TextSecondary);
+
+        return Card(
+            padding: Insets.LTRB(24f, 14f, 20f, 14f),
+            child: Row(spacing: 18f, crossAlign: CrossAxisAlign.Center, children:
+            [
+                Column(spacing: 4f, children:
+                [
+                    Label(room.Name).Size(27).Bold().Truncate().Height(34f),
+                    Label(metaText).Size(22).Color(metaColor).Height(28f),
+                ]).Flex(1),
+
+                Stack(children:
+                [
+                    Button("加入", () => OnJoinClicked(room))
+                        .Primary()
+                        .FontSize(24)
+                        .Radius(22f)
+                        .Enabled(_canOperate)
+                        .Visible(showJoin)
+                        .Fill(),
+
+                    Card(
+                        padding: Insets.Symmetric(10f, 4f),
+                        child: Label(badgeText)
+                            .Size(22)
+                            .Bold()
+                            .Color(badgeFg)
+                            .Align(TextAnchor.MiddleCenter))
+                        .Bg(badgeBg)
+                        .Radius(22f)
+                        .Visible(showBadge)
+                        .Fill(),
+                ]).Size(144f, 54f),
+            ]))
+            .Name("Room_" + room.Id)
+            .Height(94f);
     }
 
     private bool CanOperateRooms =>
@@ -184,148 +221,13 @@ internal sealed class RoomListPage : IAndroidPage
 
     private void PopulateRooms()
     {
-        if (_listContent == null)
-            return;
-
-        for (int i = _cards.Count - 1; i >= 0; i--)
-        {
-            if (_cards[i].Root != null)
-            {
-                _cards[i].Root.SetActive(false);
-                UnityEngine.Object.Destroy(_cards[i].Root);
-            }
-        }
-        _cards.Clear();
-
         if (_client == null || !_client.IsConnected)
+        {
+            _rooms.Clear();
             return;
-
-        foreach (RoomInfo room in _client.Rooms)
-            _cards.Add(CreateRoomCard(room));
-    }
-
-    private RoomCard CreateRoomCard(RoomInfo room)
-    {
-        MgcPalette theme = AndroidTheme.Current;
-
-        RoundedRect cardBg = MobileUiKit.CreateRoundedPanel("Room_" + room.Id, _listContent, theme.CardBg,
-            radius: 18f, strokeWidth: 0f, strokeColor: null, raycastTarget: false);
-        GameObject cardGo = cardBg.gameObject;
-        MobileUiKit.AddHorizontalLayout(cardGo, spacing: 18f, padLeft: 24, padRight: 20, padTop: 14, padBottom: 14, forceExpandHeight: false, childAlignment: TextAnchor.MiddleLeft);
-        MobileUiKit.SetLayout(cardGo, minHeight: 94f, preferredHeight: 94f, flexibleWidth: 1f, flexibleHeight: 0f);
-
-        GameObject infoCol = MobileUiKit.CreateNode("Info", cardGo.transform);
-        MobileUiKit.AddVerticalLayout(infoCol, spacing: 4f, forceExpandHeight: false, childAlignment: TextAnchor.MiddleLeft);
-        MobileUiKit.SetLayout(infoCol, flexibleWidth: 1f, flexibleHeight: 0f);
-
-        Text name = MobileUiKit.CreateText("Name", infoCol.transform, room.Name, 27, theme.TextPrimary, TextAnchor.MiddleLeft, FontStyle.Bold);
-        MobileUiKit.SetLayout(name.gameObject, minHeight: 34f, preferredHeight: 34f, flexibleHeight: 0f);
-
-        Text meta = MobileUiKit.CreateText("Meta", infoCol.transform, string.Empty, 22, theme.TextSecondary, TextAnchor.MiddleLeft);
-        MobileUiKit.SetLayout(meta.gameObject, minHeight: 28f, preferredHeight: 28f, flexibleHeight: 0f);
-
-        GameObject rightCol = MobileUiKit.CreateNode("Action", cardGo.transform);
-        MobileUiKit.AddHorizontalLayout(rightCol, spacing: 0f, forceExpandWidth: true, forceExpandHeight: false, childAlignment: TextAnchor.MiddleRight);
-        MobileUiKit.SetLayout(rightCol, minWidth: 148f, preferredWidth: 148f, flexibleWidth: 0f, minHeight: 54f, preferredHeight: 54f, flexibleHeight: 0f);
-
-        RoomInfo captured = room;
-        Button joinBtn = MobileUiKit.CreateRoundedButton(
-            "Join", rightCol.transform, "加入", theme.Highlight,
-            () => OnJoinClicked(captured), out RoundedRect joinBg, out Text joinLabel,
-            fontSize: 24, width: 142f, height: 54f, radius: 22f,
-            textColor: theme.TextOnHighlight, pressFeedback: false);
-
-        RoundedRect badgeBg = MobileUiKit.CreateRoundedPanel("Badge", rightCol.transform, theme.ButtonIdleBg,
-            radius: 22f, raycastTarget: false);
-        MobileUiKit.SetLayout(badgeBg.gameObject, minWidth: 142f, preferredWidth: 142f, minHeight: 48f, preferredHeight: 48f, flexibleHeight: 0f);
-        Text badgeLabel = MobileUiKit.CreateText("BadgeText", badgeBg.transform, string.Empty, 22, theme.TextSecondary, TextAnchor.MiddleCenter, FontStyle.Bold);
-        MobileUiKit.Stretch(badgeLabel.gameObject, 10f, 4f, 10f, 4f);
-
-        return new RoomCard
-        {
-            Root = cardGo,
-            CardBg = cardBg,
-            Name = name,
-            Meta = meta,
-            JoinButton = joinBtn,
-            JoinBg = joinBg,
-            JoinLabel = joinLabel,
-            BadgeBg = badgeBg,
-            BadgeLabel = badgeLabel,
-            Room = room
-        };
-    }
-
-    private void RefreshCards(RoomInfo current, bool canOperate)
-    {
-        MgcPalette theme = AndroidTheme.Current;
-
-        for (int i = 0; i < _cards.Count; i++)
-        {
-            RoomCard card = _cards[i];
-            RoomInfo room = card.Room;
-            bool isCurrent = current != null && room.Id == current.Id;
-            string countText = FormatCount(room);
-
-            card.CardBg.SetFill(theme.CardBg);
-            card.CardBg.StrokeWidth = 0f;
-            card.Name.color = theme.TextPrimary;
-
-            if (isCurrent)
-            {
-                card.Meta.text = $"{countText} 人  ·  当前所在房间";
-                card.Meta.color = theme.StatusSuccess;
-
-                card.JoinButton.gameObject.SetActive(false);
-                card.BadgeBg.gameObject.SetActive(true);
-                card.BadgeBg.SetFill(theme.Highlight);
-                card.BadgeLabel.text = "当前房间";
-                card.BadgeLabel.color = theme.TextOnHighlight;
-            }
-            else if (room.IsFull)
-            {
-                card.Meta.text = $"{countText} 人  ·  房间已满";
-                card.Meta.color = theme.TextSecondary;
-
-                card.JoinButton.gameObject.SetActive(false);
-                card.BadgeBg.gameObject.SetActive(true);
-                card.BadgeBg.SetFill(theme.ButtonIdleBg);
-                card.BadgeLabel.text = "已满";
-                card.BadgeLabel.color = theme.TextSecondary;
-            }
-            else
-            {
-                card.Meta.text = room.HasPassword
-                    ? $"{countText} 人  ·  需要密码"
-                    : $"{countText} 人  ·  公开房间";
-                card.Meta.color = room.HasPassword ? theme.StatusWarning : theme.TextSecondary;
-
-                card.BadgeBg.gameObject.SetActive(false);
-                card.JoinButton.gameObject.SetActive(true);
-                card.JoinButton.interactable = canOperate;
-                card.JoinBg.SetFill(theme.Highlight);
-                card.JoinLabel.color = theme.TextOnHighlight;
-            }
         }
-    }
 
-    private void RefreshEmptyState()
-    {
-        if (_emptyText == null)
-            return;
-
-        string msg = null;
-        if (_client == null)
-            msg = "联机未启用";
-        else if (!_client.IsConnected)
-            msg = "未连接到服务器，请先在「联机连接」页连接。";
-        else if (_client.CurrentRoom == null)
-            msg = "正在同步房间列表...";
-        else if (_cards.Count == 0)
-            msg = "暂无房间";
-
-        _emptyText.text = msg ?? string.Empty;
-        _emptyText.gameObject.SetActive(!string.IsNullOrEmpty(msg));
+        _rooms.ReplaceAll(_client.Rooms);
     }
 
     private void OnRefreshClicked()
@@ -418,19 +320,5 @@ internal sealed class RoomListPage : IAndroidPage
     {
         string max = room.MaxPlayers == 0 ? "∞" : room.MaxPlayers.ToString(CultureInfo.InvariantCulture);
         return room.PlayerCount.ToString(CultureInfo.InvariantCulture) + " / " + max;
-    }
-
-    private sealed class RoomCard
-    {
-        public GameObject Root;
-        public RoundedRect CardBg;
-        public Text Name;
-        public Text Meta;
-        public Button JoinButton;
-        public RoundedRect JoinBg;
-        public Text JoinLabel;
-        public RoundedRect BadgeBg;
-        public Text BadgeLabel;
-        public RoomInfo Room;
     }
 }

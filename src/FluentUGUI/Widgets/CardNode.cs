@@ -149,6 +149,13 @@ public sealed class CardNode : UiNode
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = true;
 
+            // 防止 Unity VerticalLayoutGroup 在 childForceExpand=true 时向父布局主轴泄漏 flexible=1，
+            // 未显式声明 .Flex() 的 Card 应保持自然内容尺寸，不与 Spacer 等弹性节点平分剩余空间。
+            if (context.ParentAxis == LayoutAxis.Vertical && !FlexWeight.HasValue && !ExplicitFlexibleHeight.HasValue)
+                ExplicitFlexibleHeight = 0f;
+            else if (context.ParentAxis == LayoutAxis.Horizontal && !FlexWeight.HasValue && !ExplicitFlexibleWidth.HasValue)
+                ExplicitFlexibleWidth = 0f;
+
             _child.Mount(go.transform, context.WithParentAxis(LayoutAxis.Vertical));
         }
 

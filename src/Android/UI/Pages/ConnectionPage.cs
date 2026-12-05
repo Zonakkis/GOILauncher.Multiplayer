@@ -1,184 +1,168 @@
 using System;
 using System.Linq;
+using FluentUGUI.Core;
+using FluentUGUI.Reactive;
+using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.Android.Config;
 using GOILauncher.Multiplayer.Core.Data.Models;
 using GOILauncher.Multiplayer.Unity;
 using MGC;
-using MGC.UI.Controls;
 using UnityEngine;
-using UnityEngine.UI;
+using static FluentUGUI.UI;
 
 namespace GOILauncher.Multiplayer.Android.UI.Pages;
 
 /// <summary>
-/// MGC 风格联机连接页：无边框柔和卡片 + 自动保存输入项 + 胶囊操作按钮。
+/// MGC 风格「连接服务器」页：状态卡片 + 自动保存服务器配置卡片 + 胶囊连接操作按钮。
 /// </summary>
-internal sealed class ConnectionPage : IAndroidPage
+internal sealed class ConnectionPage
 {
+    private enum ConnectionTone
+    {
+        Secondary,
+        Primary,
+        Warning,
+        Success
+    }
+
     private readonly string _logCategory;
     private readonly MultiplayerSettings _settings;
     private readonly Action<string> _showToast;
     private readonly Action _statusChanged;
+    private readonly ISignal<UiTheme> _theme;
 
     private IMultiplayerClient _client;
-    private RoundedRect _statusCardBg;
-    private RoundedRect _formCardBg;
-    private Text _statusTitle;
-    private Text _statusDetail;
-    private Text _formHeading;
-    private Text _autoSaveHint;
-    private Text _nameLabel;
-    private Text _hostLabel;
-    private Text _portLabel;
-    private InputField _playerNameInput;
-    private InputField _serverHostInput;
-    private InputField _serverPortInput;
-    private RoundedRect _playerNameBg;
-    private RoundedRect _serverHostBg;
-    private RoundedRect _serverPortBg;
-    private Button _connectButton;
-    private Button _disconnectButton;
-    private RoundedRect _connectBg;
-    private RoundedRect _disconnectBg;
-    private Text _connectLabel;
-    private Text _disconnectLabel;
-
-    private bool _suppressInputEvents;
+    private bool _suppressAutoSave;
     private bool _isConnecting;
     private bool _disconnectRequested;
     private bool _hasEndpoint;
     private string _lastServerHost = MultiplayerSettings.DefaultClientHost;
     private int _lastServerPort = MultiplayerSettings.DefaultClientPort;
 
-    public string Title => "联机连接";
+    private readonly Signal<string> _statusTitle = Signal.Of("未连接");
+    private readonly Signal<string> _statusDetail = Signal.Of(string.Empty);
+    private readonly Signal<ConnectionTone> _statusTone = Signal.Of(ConnectionTone.Primary);
+    private readonly Signal<string> _headerSummary = Signal.Of("● 未启用");
+    private readonly Signal<ConnectionTone> _headerTone = Signal.Of(ConnectionTone.Secondary);
 
-    public GameObject Root { get; private set; }
+    private readonly Signal<string> _playerName = Signal.Of(string.Empty);
+    private readonly Signal<string> _serverHost = Signal.Of(MultiplayerSettings.DefaultClientHost);
+    private readonly Signal<string> _serverPort = Signal.Of(MultiplayerSettings.FormatPort(MultiplayerSettings.DefaultClientPort));
+
+    private readonly Signal<bool> _inputsReadOnly = Signal.Of(true);
+    private readonly Signal<bool> _showConnect = Signal.Of(true);
+    private readonly Signal<bool> _canConnect = Signal.Of(false);
+    private readonly Signal<bool> _showDisconnect = Signal.Of(false);
+    private readonly Signal<bool> _canDisconnect = Signal.Of(false);
+    private readonly Signal<string> _disconnectLabel = Signal.Of("断开连接");
+
+    public ISignal<string> HeaderSummary => _headerSummary;
+
+    public ISignal<Color> HeaderSummaryColor { get; }
 
     public ConnectionPage(
         string logCategory,
         MultiplayerSettings settings,
         Action<string> showToast,
-        Action statusChanged)
+        Action statusChanged,
+        ISignal<UiTheme> theme)
     {
         _logCategory = logCategory;
-        _settings = settings;
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _showToast = showToast;
         _statusChanged = statusChanged;
-    }
+        _theme = theme ?? throw new ArgumentNullException(nameof(theme));
 
-    public void CreateContent(Transform parent)
-    {
-        MgcPalette theme = AndroidTheme.Current;
+        HeaderSummaryColor = Signal.Combine(_headerTone, _theme, ResolveToneColor);
 
-        Root = MobileUiKit.CreateNode("ConnectionPage", parent);
-        MobileUiKit.Stretch(Root);
-        MobileUiKit.AddVerticalLayout(Root, spacing: 18f, padTop: 6, padBottom: 6, forceExpandHeight: false);
+        SyncInputsFromSettings();
 
-        // 状态卡片（无描边）
-        _statusCardBg = MobileUiKit.CreateRoundedPanel("StatusCard", Root.transform, theme.CardBg,
-            radius: 18f, strokeWidth: 0f, strokeColor: null, raycastTarget: false);
-        MobileUiKit.AddVerticalLayout(_statusCardBg.gameObject, spacing: 6f, padLeft: 24, padRight: 24, padTop: 18, padBottom: 18);
-        MobileUiKit.SetLayout(_statusCardBg.gameObject, minHeight: 108f, preferredHeight: 108f, flexibleHeight: 0f);
-
-        _statusTitle = MobileUiKit.CreateText("StatusTitle", _statusCardBg.transform, "未连接", 30, theme.TextPrimary, TextAnchor.MiddleLeft, FontStyle.Bold);
-        MobileUiKit.SetLayout(_statusTitle.gameObject, minHeight: 38f, preferredHeight: 38f, flexibleHeight: 0f);
-
-        _statusDetail = MobileUiKit.CreateText("StatusDetail", _statusCardBg.transform, string.Empty, 23, theme.TextSecondary, TextAnchor.MiddleLeft);
-        MobileUiKit.SetLayout(_statusDetail.gameObject, minHeight: 30f, preferredHeight: 30f, flexibleHeight: 0f);
-
-        // 服务器配置卡片（无描边，输入自动保存）
-        _formCardBg = MobileUiKit.CreateRoundedPanel("FormCard", Root.transform, theme.CardBg,
-            radius: 18f, strokeWidth: 0f, strokeColor: null, raycastTarget: false);
-        MobileUiKit.AddVerticalLayout(_formCardBg.gameObject, spacing: 16f, padLeft: 24, padRight: 24, padTop: 20, padBottom: 22);
-        MobileUiKit.SetLayout(_formCardBg.gameObject, flexibleHeight: 0f);
-
-        GameObject formTitleRow = MobileUiKit.CreateNode("FormHeader", _formCardBg.transform);
-        MobileUiKit.AddHorizontalLayout(formTitleRow, spacing: 12f, forceExpandHeight: false);
-        MobileUiKit.SetLayout(formTitleRow, minHeight: 34f, preferredHeight: 34f, flexibleHeight: 0f);
-
-        _formHeading = MobileUiKit.CreateText("FormHeading", formTitleRow.transform, "服务器配置", 27, theme.TextPrimary, TextAnchor.MiddleLeft, FontStyle.Bold);
-        MobileUiKit.SetLayout(_formHeading.gameObject, flexibleWidth: 1f, minHeight: 34f, preferredHeight: 34f, flexibleHeight: 0f);
-
-        _autoSaveHint = MobileUiKit.CreateText("AutoSaveHint", formTitleRow.transform, "输入自动保存", 22, theme.TextSecondary, TextAnchor.MiddleRight);
-        MobileUiKit.SetLayout(_autoSaveHint.gameObject, minWidth: 150f, preferredWidth: 150f, flexibleWidth: 0f, minHeight: 34f, preferredHeight: 34f, flexibleHeight: 0f);
-
-        // 第一行：玩家名字
-        GameObject nameRow = MobileUiKit.CreateNode("NameRow", _formCardBg.transform);
-        MobileUiKit.AddHorizontalLayout(nameRow, spacing: 16f, forceExpandHeight: false, childAlignment: TextAnchor.MiddleLeft);
-        MobileUiKit.SetLayout(nameRow, minHeight: 62f, preferredHeight: 62f, flexibleHeight: 0f);
-
-        _nameLabel = MobileUiKit.CreateText("NameLabel", nameRow.transform, "玩家名字", 25, theme.TextSecondary);
-        MobileUiKit.SetLayout(_nameLabel.gameObject, minWidth: 136f, preferredWidth: 136f, flexibleWidth: 0f, minHeight: 62f, preferredHeight: 62f, flexibleHeight: 0f);
-
-        _playerNameInput = MobileUiKit.CreateRoundedInputField("PlayerNameInput", nameRow.transform, "输入联机昵称（不能为空）",
-            _settings.PlayerName, out _playerNameBg, fontSize: 25, height: 62f, radius: 14f);
-        _playerNameInput.onValueChanged.AddListener(OnPlayerNameChanged);
-
-        // 第二行：服务器地址 + 端口
-        GameObject addrRow = MobileUiKit.CreateNode("AddressRow", _formCardBg.transform);
-        MobileUiKit.AddHorizontalLayout(addrRow, spacing: 16f, forceExpandHeight: false, childAlignment: TextAnchor.MiddleLeft);
-        MobileUiKit.SetLayout(addrRow, minHeight: 62f, preferredHeight: 62f, flexibleHeight: 0f);
-
-        _hostLabel = MobileUiKit.CreateText("HostLabel", addrRow.transform, "服务器地址", 25, theme.TextSecondary);
-        MobileUiKit.SetLayout(_hostLabel.gameObject, minWidth: 136f, preferredWidth: 136f, flexibleWidth: 0f, minHeight: 62f, preferredHeight: 62f, flexibleHeight: 0f);
-
-        _serverHostInput = MobileUiKit.CreateRoundedInputField("ServerHostInput", addrRow.transform, MultiplayerSettings.DefaultClientHost,
-            _settings.ClientHost, out _serverHostBg, fontSize: 25, height: 62f, radius: 14f);
-        _serverHostInput.onValueChanged.AddListener(OnServerHostChanged);
-
-        _portLabel = MobileUiKit.CreateText("PortLabel", addrRow.transform, "端口", 25, theme.TextSecondary, TextAnchor.MiddleRight);
-        MobileUiKit.SetLayout(_portLabel.gameObject, minWidth: 70f, preferredWidth: 70f, flexibleWidth: 0f, minHeight: 62f, preferredHeight: 62f, flexibleHeight: 0f);
-
-        _serverPortInput = MobileUiKit.CreateRoundedInputField("ServerPortInput", addrRow.transform,
-            MultiplayerSettings.FormatPort(MultiplayerSettings.DefaultClientPort),
-            MultiplayerSettings.FormatPort(_settings.ClientPort),
-            out _serverPortBg, fontSize: 25, height: 62f, radius: 14f,
-            contentType: InputField.ContentType.IntegerNumber, characterLimit: 5);
-        MobileUiKit.SetLayout(_serverPortInput.gameObject, minWidth: 164f, preferredWidth: 164f, flexibleWidth: 0f, minHeight: 62f, preferredHeight: 62f, flexibleHeight: 0f);
-        _serverPortInput.onValueChanged.AddListener(OnServerPortChanged);
-
-        // 操作按钮行
-        GameObject actionRow = MobileUiKit.CreateNode("ActionRow", Root.transform);
-        MobileUiKit.AddHorizontalLayout(actionRow, spacing: 16f, forceExpandWidth: true, forceExpandHeight: false, childAlignment: TextAnchor.MiddleLeft);
-        MobileUiKit.SetLayout(actionRow, minHeight: 68f, preferredHeight: 68f, flexibleHeight: 0f);
-
-        _connectButton = MobileUiKit.CreateRoundedButton("ConnectButton", actionRow.transform, "连接服务器", theme.Highlight,
-            OnConnectClicked, out _connectBg, out _connectLabel, fontSize: 27, height: 68f, radius: 22f, textColor: theme.TextOnHighlight);
-        _disconnectButton = MobileUiKit.CreateRoundedButton("DisconnectButton", actionRow.transform, "断开连接", theme.CancelBg,
-            OnDisconnectClicked, out _disconnectBg, out _disconnectLabel, fontSize: 27, height: 68f, radius: 22f, textColor: theme.TextOnAction);
-
-        GameObject spacer = MobileUiKit.CreateNode("Spacer", Root.transform);
-        MobileUiKit.SetLayout(spacer, minHeight: 0f, flexibleHeight: 1f);
+        _playerName.Subscribe(OnPlayerNameChanged);
+        _serverHost.Subscribe(OnServerHostChanged);
+        _serverPort.Subscribe(OnServerPortChanged);
 
         Refresh();
     }
 
-    public void ApplyTheme(MgcPalette theme)
+    public UiNode Build()
     {
-        if (Root == null)
-            return;
+        Computed<Color> statusTitleColor = Signal.Combine(_statusTone, _theme, ResolveToneColor);
 
-        _statusCardBg.SetFill(theme.CardBg);
-        _statusDetail.color = theme.TextSecondary;
+        return Column(spacing: 18f, padding: Insets.V(6f), children:
+        [
+            // 状态卡片
+            Card(
+                padding: Insets.LTRB(24f, 18f, 24f, 18f),
+                child: Column(spacing: 6f, children:
+                [
+                    Label(_statusTitle).Size(30).Bold().Color(statusTitleColor).Height(38f),
+                    Label(_statusDetail).Size(23).Secondary().Height(30f),
+                ]))
+                .Name("StatusCard")
+                .Height(108f),
 
-        _formCardBg.SetFill(theme.CardBg);
-        _formHeading.color = theme.TextPrimary;
-        _autoSaveHint.color = theme.TextSecondary;
-        _nameLabel.color = theme.TextSecondary;
-        _hostLabel.color = theme.TextSecondary;
-        _portLabel.color = theme.TextSecondary;
+            // 服务器配置卡片
+            Card(
+                padding: Insets.LTRB(24f, 20f, 24f, 22f),
+                child: Column(spacing: 16f, children:
+                [
+                    Label("服务器配置").Size(27).Bold().Height(34f),
 
-        ApplyInputTheme(_playerNameInput, _playerNameBg, theme);
-        ApplyInputTheme(_serverHostInput, _serverHostBg, theme);
-        ApplyInputTheme(_serverPortInput, _serverPortBg, theme);
+                    Row(spacing: 16f, crossAlign: CrossAxisAlign.Center, children:
+                    [
+                        Label("玩家名字").Secondary().Width(136f),
+                        TextInput(_playerName, placeholder: "输入联机昵称（不能为空）")
+                            .NoBorder()
+                            .Padding(Insets.Symmetric(18f, 6f))
+                            .ReadOnly(_inputsReadOnly)
+                            .Height(62f)
+                            .Flex(1),
+                    ]),
 
-        _connectBg.SetFill(theme.Highlight);
-        _connectLabel.color = theme.TextOnHighlight;
+                    Row(spacing: 16f, crossAlign: CrossAxisAlign.Center, children:
+                    [
+                        Label("服务器地址").Secondary().Width(136f),
+                        TextInput(_serverHost, placeholder: MultiplayerSettings.DefaultClientHost)
+                            .NoBorder()
+                            .Padding(Insets.Symmetric(18f, 6f))
+                            .ReadOnly(_inputsReadOnly)
+                            .Height(62f)
+                            .Flex(1),
+                        Label("端口").Secondary().Align(TextAnchor.MiddleRight).Width(70f),
+                        TextInput(_serverPort, placeholder: MultiplayerSettings.FormatPort(MultiplayerSettings.DefaultClientPort))
+                            .NoBorder()
+                            .Padding(Insets.Symmetric(18f, 6f))
+                            .IntegerOnly()
+                            .MaxLength(5)
+                            .ReadOnly(_inputsReadOnly)
+                            .Size(164f, 62f),
+                    ]),
+                ]))
+                .Name("FormCard"),
 
-        _disconnectBg.SetFill(theme.CancelBg);
-        _disconnectLabel.color = theme.TextOnAction;
+            // 操作按钮行
+            Row(spacing: 16f, children:
+            [
+                Button("连接服务器", OnConnectClicked)
+                    .Primary()
+                    .FontSize(27)
+                    .Radius(22f)
+                    .Enabled(_canConnect)
+                    .Visible(_showConnect)
+                    .Height(68f)
+                    .Flex(1),
+                Button(_disconnectLabel, OnDisconnectClicked)
+                    .Danger()
+                    .FontSize(27)
+                    .Radius(22f)
+                    .Enabled(_canDisconnect)
+                    .Visible(_showDisconnect)
+                    .Height(68f)
+                    .Flex(1),
+            ]),
 
-        Refresh();
+            Spacer(),
+        ]).Name("ConnectionPage").Fill();
     }
 
     public void Bind(IMultiplayerClient client)
@@ -211,34 +195,22 @@ internal sealed class ConnectionPage : IAndroidPage
         Refresh();
     }
 
-    public void SetActive(bool active)
-    {
-        if (Root != null)
-            Root.SetActive(active);
-
-        if (active)
-            Refresh();
-    }
-
     public void SyncInputsFromSettings()
     {
-        if (_playerNameInput == null)
-            return;
-
-        _suppressInputEvents = true;
+        _suppressAutoSave = true;
         try
         {
-            _playerNameInput.text = _settings.PlayerName;
-            _serverHostInput.text = _settings.ClientHost;
-            _serverPortInput.text = MultiplayerSettings.FormatPort(_settings.ClientPort);
+            _playerName.Value = _settings.PlayerName;
+            _serverHost.Value = _settings.ClientHost;
+            _serverPort.Value = MultiplayerSettings.FormatPort(_settings.ClientPort);
         }
         finally
         {
-            _suppressInputEvents = false;
+            _suppressAutoSave = false;
         }
     }
 
-    public string FormatHeaderSummary()
+    public string FormatStatusSummary()
     {
         if (_client == null)
             return "未启用";
@@ -261,84 +233,85 @@ internal sealed class ConnectionPage : IAndroidPage
         return "未连接";
     }
 
-    public Color ResolveHeaderSummaryColor(MgcPalette theme)
-    {
-        if (_client == null)
-            return theme.TextSecondary;
-        if (_isConnecting)
-            return theme.StatusWarning;
-        if (_client.IsConnected)
-            return theme.StatusSuccess;
-        return theme.TextSecondary;
-    }
-
     public void Refresh()
     {
-        if (Root == null)
-        {
-            _statusChanged?.Invoke();
-            return;
-        }
-
-        MgcPalette theme = AndroidTheme.Current;
         bool loaded = _client != null;
         bool connected = loaded && _client.IsConnected && !_isConnecting;
         bool canEdit = loaded && !_isConnecting && !connected;
 
         if (!loaded)
         {
-            _statusTitle.text = "联机模块未启用";
-            _statusTitle.color = theme.TextSecondary;
-            _statusDetail.text = "请先在 MGC 模组菜单中开启本 Mod。";
+            _statusTitle.Value = "联机模块未启用";
+            _statusTone.Value = ConnectionTone.Secondary;
+            _statusDetail.Value = "请先在 MGC 模组菜单中开启本 Mod。";
         }
         else if (_isConnecting)
         {
-            _statusTitle.text = "正在连接服务器...";
-            _statusTitle.color = theme.StatusWarning;
-            _statusDetail.text = $"目标地址：{_lastServerHost}:{_lastServerPort}";
+            _statusTitle.Value = "正在连接服务器...";
+            _statusTone.Value = ConnectionTone.Warning;
+            _statusDetail.Value = $"目标地址：{_lastServerHost}:{_lastServerPort}";
         }
         else if (connected)
         {
-            _statusTitle.text = _hasEndpoint
+            _statusTitle.Value = _hasEndpoint
                 ? $"已连接 {_lastServerHost}:{_lastServerPort}"
                 : "已连接到服务器";
-            _statusTitle.color = theme.StatusSuccess;
+            _statusTone.Value = ConnectionTone.Success;
 
             RoomInfo room = _client.CurrentRoom;
             if (room != null)
             {
                 int playerCount = _client.Players.Count();
-                _statusDetail.text = $"当前房间：{room.Name}（当前 {playerCount} 人在线）";
+                _statusDetail.Value = $"当前房间：{room.Name}（当前 {playerCount} 人在线）";
             }
             else
             {
-                _statusDetail.text = "正在同步房间与玩家信息...";
+                _statusDetail.Value = "正在同步房间与玩家信息...";
             }
         }
         else
         {
-            _statusTitle.text = "未连接";
-            _statusTitle.color = theme.TextPrimary;
-            _statusDetail.text = "填好昵称与服务器地址后点击「连接服务器」。";
+            _statusTitle.Value = "未连接";
+            _statusTone.Value = ConnectionTone.Primary;
+            _statusDetail.Value = "填好昵称与服务器地址后点击「连接服务器」。";
         }
 
-        SetInputReadOnly(_playerNameInput, !canEdit);
-        SetInputReadOnly(_serverHostInput, !canEdit);
-        SetInputReadOnly(_serverPortInput, !canEdit);
+        _headerSummary.Value = "● " + FormatStatusSummary();
+        _headerTone.Value = !loaded
+            ? ConnectionTone.Secondary
+            : _isConnecting
+                ? ConnectionTone.Warning
+                : _client.IsConnected
+                    ? ConnectionTone.Success
+                    : ConnectionTone.Secondary;
 
-        _connectButton.gameObject.SetActive(!connected && !_isConnecting);
-        _connectButton.interactable = canEdit;
+        _inputsReadOnly.Value = !canEdit;
 
-        _disconnectButton.gameObject.SetActive(loaded && (_isConnecting || connected));
-        _disconnectButton.interactable = loaded && (_isConnecting || connected);
-        _disconnectLabel.text = _isConnecting ? "取消连接" : "断开连接";
+        _showConnect.Value = !connected && !_isConnecting;
+        _canConnect.Value = canEdit;
+
+        bool canDisconnect = loaded && (_isConnecting || connected);
+        _showDisconnect.Value = canDisconnect;
+        _canDisconnect.Value = canDisconnect;
+        _disconnectLabel.Value = _isConnecting ? "取消连接" : "断开连接";
 
         _statusChanged?.Invoke();
     }
 
+    private static Color ResolveToneColor(ConnectionTone tone, UiTheme theme)
+    {
+        switch (tone)
+        {
+            case ConnectionTone.Success: return theme.StatusSuccess;
+            case ConnectionTone.Warning: return theme.StatusWarning;
+            case ConnectionTone.Primary: return theme.TextPrimary;
+            default: return theme.TextSecondary;
+        }
+    }
+
     private void OnPlayerNameChanged(string value)
     {
-        if (_suppressInputEvents)
+        if (_suppressAutoSave)
             return;
 
         _settings.SetPlayerName(value);
@@ -346,7 +319,7 @@ internal sealed class ConnectionPage : IAndroidPage
 
     private void OnServerHostChanged(string value)
     {
-        if (_suppressInputEvents)
+        if (_suppressAutoSave)
             return;
 
         string trimmed = MultiplayerSettings.TrimOrEmpty(value);
@@ -356,7 +329,7 @@ internal sealed class ConnectionPage : IAndroidPage
 
     private void OnServerPortChanged(string value)
     {
-        if (_suppressInputEvents)
+        if (_suppressAutoSave)
             return;
 
         if (MultiplayerSettings.TryParsePort(value, out int port))
@@ -371,15 +344,15 @@ internal sealed class ConnectionPage : IAndroidPage
             return;
         }
 
-        string playerName = MultiplayerSettings.TrimOrEmpty(_playerNameInput.text);
+        string playerName = MultiplayerSettings.TrimOrEmpty(_playerName.Value);
         if (playerName.Length == 0)
         {
             _showToast?.Invoke("名字不能为空");
             return;
         }
 
-        string serverHost = MultiplayerSettings.NormalizeHost(_serverHostInput.text, _settings.ClientHost);
-        if (!MultiplayerSettings.TryParsePort(_serverPortInput.text, out int serverPort))
+        string serverHost = MultiplayerSettings.NormalizeHost(_serverHost.Value, _settings.ClientHost);
+        if (!MultiplayerSettings.TryParsePort(_serverPort.Value, out int serverPort))
         {
             _showToast?.Invoke(MultiplayerSettings.InvalidPortMessage);
             return;
@@ -459,25 +432,5 @@ internal sealed class ConnectionPage : IAndroidPage
     private void OnRoomOrPlayersChanged()
     {
         Refresh();
-    }
-
-    private static void ApplyInputTheme(InputField input, RoundedRect bg, MgcPalette theme)
-    {
-        bg.SetFill(theme.InputBg);
-        input.caretColor = theme.TextPrimary;
-        if (input.textComponent != null)
-            input.textComponent.color = theme.TextPrimary;
-        if (input.placeholder is Text ph)
-            ph.color = theme.TextSecondary;
-    }
-
-    private static void SetInputReadOnly(InputField input, bool readOnly)
-    {
-        if (input == null)
-            return;
-
-        input.readOnly = readOnly;
-        if (readOnly && input.isFocused)
-            input.DeactivateInputField();
     }
 }

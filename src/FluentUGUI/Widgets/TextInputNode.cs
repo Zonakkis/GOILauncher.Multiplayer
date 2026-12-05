@@ -207,7 +207,11 @@ public sealed class TextInputNode : UiNode
             _readOnly.Value.Bind(context.Scope, ro =>
             {
                 if (input != null)
+                {
                     input.readOnly = ro;
+                    if (ro && input.isFocused)
+                        input.DeactivateInputField();
+                }
             });
         }
 

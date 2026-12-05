@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Unity\Unity.csproj" />
+    <ProjectReference Include="..\FluentUGUI\FluentUGUI.csproj" />
   </ItemGroup>
 
   <!-- Autofac 所需的 DLL -->

@@ -1,80 +1,70 @@
 using System;
 using System.Collections.Generic;
+using FluentUGUI;
+using FluentUGUI.Core;
+using FluentUGUI.Reactive;
+using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.Core.Data.Models;
 using GOILauncher.Multiplayer.Unity;
 using GOILauncher.Multiplayer.Unity.Extensions;
 using GOILauncher.Multiplayer.Unity.Player;
-using MGC.UI.Controls;
 using UnityEngine;
-using UnityEngine.UI;
+using static FluentUGUI.UI;
 
 namespace GOILauncher.Multiplayer.Android.UI.Pages;
 
 /// <summary>
-/// MGC 风格玩家列表页：展示当前房间与房主、在线玩家卡片、实时距离（节流刷新）与一键传送。
+/// MGC 风格玩家列表页：展示当前房间与房主、在线玩家卡片、实时距离（0.15s 原地节流更新）与一键传送。
 /// </summary>
-internal sealed class PlayerListPage : IAndroidPage
+internal sealed class PlayerListPage
 {
     private const float DistanceRefreshInterval = 0.15f;
 
     private readonly Action<string> _showToast;
     private readonly Action _closePanel;
+    private readonly ISignal<UiTheme> _theme;
 
     private IMultiplayerClient _client;
-    private Text _pageTitle;
-    private Text _roomSummaryText;
-    private Transform _listContent;
-    private Text _emptyText;
-    private readonly List<PlayerCard> _cards = new List<PlayerCard>();
     private float _distanceTimer;
 
-    public string Title => "玩家列表";
+    private readonly Signal<string> _roomSummary = Signal.Of(string.Empty);
+    private readonly Signal<string> _emptyMessage = Signal.Of("联机未启用");
+    private readonly ReactiveList<PlayerRowState> _rowList = new();
+    private readonly Dictionary<int, PlayerRowState> _rowsById = new();
+    private readonly List<PlayerView> _ordered = new();
+    private readonly List<int> _staleIds = new();
 
-    public GameObject Root { get; private set; }
-
-    public PlayerListPage(Action<string> showToast, Action closePanel)
+    public PlayerListPage(Action<string> showToast, Action closePanel, ISignal<UiTheme> theme)
     {
         _showToast = showToast;
         _closePanel = closePanel;
-    }
+        _theme = theme ?? throw new ArgumentNullException(nameof(theme));
 
-    public void CreateContent(Transform parent)
-    {
-        MgcPalette theme = AndroidTheme.Current;
-
-        Root = MobileUiKit.CreateNode("PlayerListPage", parent);
-        MobileUiKit.Stretch(Root);
-        MobileUiKit.AddVerticalLayout(Root, spacing: 14f, padTop: 6, padBottom: 6, forceExpandHeight: false);
-
-        // 顶部栏：标题 + 当前房间与房主摘要
-        GameObject header = MobileUiKit.CreateNode("Header", Root.transform);
-        MobileUiKit.AddHorizontalLayout(header, spacing: 16f, forceExpandHeight: false, childAlignment: TextAnchor.MiddleLeft);
-        MobileUiKit.SetLayout(header, minHeight: 52f, preferredHeight: 52f, flexibleHeight: 0f);
-
-        _pageTitle = MobileUiKit.CreateText("SectionTitle", header.transform, "玩家列表", 28, theme.TextPrimary, TextAnchor.MiddleLeft, FontStyle.Bold);
-        MobileUiKit.SetLayout(_pageTitle.gameObject, minWidth: 140f, preferredWidth: 150f, flexibleWidth: 0f, minHeight: 48f, preferredHeight: 48f, flexibleHeight: 0f);
-
-        _roomSummaryText = MobileUiKit.CreateText("RoomSummary", header.transform, string.Empty, 23, theme.TextSecondary, TextAnchor.MiddleRight);
-        MobileUiKit.SetLayout(_roomSummaryText.gameObject, flexibleWidth: 1f, minHeight: 44f, preferredHeight: 44f, flexibleHeight: 0f);
-
-        MobileUiKit.CreateVerticalScrollView("PlayerScrollView", Root.transform, out _listContent, spacing: 12f, padding: 2);
-
-        _emptyText = MobileUiKit.CreateText("EmptyState", _listContent, string.Empty, 25, theme.TextSecondary, TextAnchor.MiddleCenter);
-        MobileUiKit.SetLayout(_emptyText.gameObject, minHeight: 160f, preferredHeight: 160f, flexibleWidth: 1f, flexibleHeight: 0f);
-
-        PopulatePlayers();
         Refresh();
     }
 
-    public void ApplyTheme(MgcPalette theme)
+    public UiNode Build()
     {
-        if (Root == null)
-            return;
+        Computed<bool> hasEmpty = _emptyMessage.Select(m => !string.IsNullOrEmpty(m));
 
-        _pageTitle.color = theme.TextPrimary;
-        _roomSummaryText.color = theme.TextSecondary;
-        _emptyText.color = theme.TextSecondary;
-        Refresh();
+        return Column(spacing: 14f, padding: Insets.V(6f), children:
+        [
+            Row(spacing: 16f, crossAlign: CrossAxisAlign.Center, children:
+            [
+                Label("玩家列表").Heading().Width(150f),
+                Label(_roomSummary).Size(23).Secondary().Align(TextAnchor.MiddleRight).Truncate().Flex(1),
+            ]).Height(52f),
+
+            FluentUGUI.UI.ScrollView(spacing: 12f, padding: Insets.All(2f), children:
+            [
+                Label(_emptyMessage)
+                    .Secondary()
+                    .Align(TextAnchor.MiddleCenter)
+                    .Height(160f)
+                    .Visible(hasEmpty),
+                ForEach(_rowList, BuildPlayerCard, spacing: 12f),
+            ]).Flex(1),
+        ]).Name("PlayerListPage").Fill();
     }
 
     public void Bind(IMultiplayerClient client)
@@ -88,7 +78,7 @@ internal sealed class PlayerListPage : IAndroidPage
         _client.PlayerListUpdated += OnRosterChanged;
         _client.CurrentRoomChanged += OnRosterChanged;
 
-        PopulatePlayers();
+        SyncRoster();
         Refresh();
     }
 
@@ -104,26 +94,20 @@ internal sealed class PlayerListPage : IAndroidPage
         _client = null;
 
         // 必须清掉上一轮的 PlayerView（它引用了上一轮容器的服务）。
-        PopulatePlayers();
+        SyncRoster();
         Refresh();
     }
 
-    public void SetActive(bool active)
+    public void OnActivated()
     {
-        if (Root != null)
-            Root.SetActive(active);
-
-        if (active)
-        {
-            _distanceTimer = 0f;
-            PopulatePlayers();
-            Refresh();
-        }
+        _distanceTimer = 0f;
+        SyncRoster();
+        Refresh();
     }
 
-    public void Tick(float unscaledDeltaTime)
+    public void Tick(float unscaledDeltaTime, bool isActivePage)
     {
-        if (Root == null || !Root.activeSelf || _client == null || !_client.IsConnected || _cards.Count == 0)
+        if (!isActivePage || _client == null || !_client.IsConnected || _rowList.Count == 0)
             return;
 
         _distanceTimer += unscaledDeltaTime;
@@ -136,103 +120,128 @@ internal sealed class PlayerListPage : IAndroidPage
 
     public void Refresh()
     {
-        if (Root == null)
-            return;
-
         RefreshRoomSummary();
         RefreshDynamicFields();
         RefreshEmptyState();
     }
 
-    private void PopulatePlayers()
+    private UiNode BuildPlayerCard(PlayerRowState row)
     {
-        if (_listContent == null)
-            return;
+        Computed<Color> nameColor = Signal.Combine(row.IsLocal, _theme, (local, t) =>
+            local ? t.StatusSuccess : t.TextPrimary);
 
-        for (int i = _cards.Count - 1; i >= 0; i--)
-        {
-            if (_cards[i].Root != null)
-            {
-                _cards[i].Root.SetActive(false);
-                UnityEngine.Object.Destroy(_cards[i].Root);
-            }
-        }
-        _cards.Clear();
+        Computed<bool> showTeleport = row.IsLocal.Select(local => !local);
+        Computed<Color> tpBg = Signal.Combine(row.CanTeleport, _theme, (canTp, t) =>
+            canTp ? t.Primary : t.ButtonBg);
+        Computed<Color> tpFg = Signal.Combine(row.CanTeleport, _theme, (canTp, t) =>
+            canTp ? t.TextOnPrimary : t.TextSecondary);
 
-        if (_client == null || !_client.IsConnected)
-            return;
+        return Card(
+            padding: Insets.LTRB(24f, 14f, 20f, 14f),
+            child: Row(spacing: 18f, crossAlign: CrossAxisAlign.Center, children:
+            [
+                Column(spacing: 4f, children:
+                [
+                    Label(row.Name).Size(27).Bold().Color(nameColor).Truncate().Height(34f),
+                    Label(row.Meta).Size(22).Secondary().Truncate().Height(28f),
+                ]).Flex(1),
 
-        foreach (PlayerView player in _client.Players)
-            _cards.Add(CreatePlayerCard(player));
+                Stack(children:
+                [
+                    Button("传送", () => OnTeleportClicked(row.PlayerId))
+                        .Bg(tpBg)
+                        .TextColor(tpFg)
+                        .FontSize(24)
+                        .Radius(22f)
+                        .Enabled(row.CanTeleport)
+                        .Visible(showTeleport)
+                        .Fill(),
+
+                    Card(
+                        padding: Insets.Symmetric(10f, 4f),
+                        child: Label("自己")
+                            .Size(22)
+                            .Bold()
+                            .Secondary()
+                            .Align(TextAnchor.MiddleCenter))
+                        .Bg(t => t.ButtonBg)
+                        .Radius(22f)
+                        .Visible(row.IsLocal)
+                        .Fill(),
+                ]).Size(140f, 52f),
+            ]))
+            .Name("Player_" + row.PlayerId)
+            .Height(90f);
     }
 
-    private PlayerCard CreatePlayerCard(PlayerView player)
+    private void SyncRoster()
     {
-        MgcPalette theme = AndroidTheme.Current;
-
-        RoundedRect cardBg = MobileUiKit.CreateRoundedPanel("Player_" + player.Id, _listContent, theme.CardBg,
-            radius: 18f, strokeWidth: 0f, strokeColor: null, raycastTarget: false);
-        GameObject cardGo = cardBg.gameObject;
-        MobileUiKit.AddHorizontalLayout(cardGo, spacing: 18f, padLeft: 24, padRight: 20, padTop: 14, padBottom: 14, forceExpandHeight: false, childAlignment: TextAnchor.MiddleLeft);
-        MobileUiKit.SetLayout(cardGo, minHeight: 90f, preferredHeight: 90f, flexibleWidth: 1f, flexibleHeight: 0f);
-
-        GameObject infoCol = MobileUiKit.CreateNode("Info", cardGo.transform);
-        MobileUiKit.AddVerticalLayout(infoCol, spacing: 4f, forceExpandHeight: false, childAlignment: TextAnchor.MiddleLeft);
-        MobileUiKit.SetLayout(infoCol, flexibleWidth: 1f, flexibleHeight: 0f);
-
-        Text name = MobileUiKit.CreateText("Name", infoCol.transform, string.Empty, 27, theme.TextPrimary, TextAnchor.MiddleLeft, FontStyle.Bold);
-        MobileUiKit.SetLayout(name.gameObject, minHeight: 34f, preferredHeight: 34f, flexibleHeight: 0f);
-
-        Text meta = MobileUiKit.CreateText("Meta", infoCol.transform, string.Empty, 22, theme.TextSecondary, TextAnchor.MiddleLeft);
-        MobileUiKit.SetLayout(meta.gameObject, minHeight: 28f, preferredHeight: 28f, flexibleHeight: 0f);
-
-        GameObject rightCol = MobileUiKit.CreateNode("Action", cardGo.transform);
-        MobileUiKit.AddHorizontalLayout(rightCol, spacing: 0f, forceExpandWidth: true, forceExpandHeight: false, childAlignment: TextAnchor.MiddleRight);
-        MobileUiKit.SetLayout(rightCol, minWidth: 144f, preferredWidth: 144f, flexibleWidth: 0f, minHeight: 52f, preferredHeight: 52f, flexibleHeight: 0f);
-
-        int playerId = player.Id;
-        Button tpBtn = MobileUiKit.CreateRoundedButton(
-            "Teleport", rightCol.transform, "传送", theme.Highlight,
-            () => OnTeleportClicked(playerId), out RoundedRect tpBg, out Text tpLabel,
-            fontSize: 24, width: 138f, height: 52f, radius: 22f,
-            textColor: theme.TextOnHighlight, pressFeedback: false);
-
-        RoundedRect selfBadgeBg = MobileUiKit.CreateRoundedPanel("SelfBadge", rightCol.transform, theme.ButtonIdleBg,
-            radius: 22f, raycastTarget: false);
-        MobileUiKit.SetLayout(selfBadgeBg.gameObject, minWidth: 138f, preferredWidth: 138f, minHeight: 46f, preferredHeight: 46f, flexibleHeight: 0f);
-        Text selfBadgeLabel = MobileUiKit.CreateText("SelfLabel", selfBadgeBg.transform, "自己", 22, theme.TextSecondary, TextAnchor.MiddleCenter, FontStyle.Bold);
-        MobileUiKit.Stretch(selfBadgeLabel.gameObject, 10f, 4f, 10f, 4f);
-
-        return new PlayerCard
+        _ordered.Clear();
+        if (_client != null && _client.IsConnected)
         {
-            Root = cardGo,
-            CardBg = cardBg,
-            Name = name,
-            Meta = meta,
-            TeleportButton = tpBtn,
-            TeleportBg = tpBg,
-            TeleportLabel = tpLabel,
-            SelfBadgeBg = selfBadgeBg,
-            SelfBadgeLabel = selfBadgeLabel,
-            View = player
-        };
+            foreach (PlayerView player in _client.Players)
+                _ordered.Add(player);
+        }
+
+        _ordered.Sort((left, right) =>
+        {
+            if (left.IsLocal != right.IsLocal)
+                return left.IsLocal ? -1 : 1;
+            return left.Id.CompareTo(right.Id);
+        });
+
+        _staleIds.Clear();
+        foreach (int id in _rowsById.Keys)
+            _staleIds.Add(id);
+
+        bool structureChanged = _ordered.Count != _rowList.Count;
+
+        for (int i = 0; i < _ordered.Count; i++)
+        {
+            PlayerView view = _ordered[i];
+            _staleIds.Remove(view.Id);
+
+            if (!_rowsById.TryGetValue(view.Id, out PlayerRowState row))
+            {
+                row = new PlayerRowState(view.Id);
+                _rowsById[view.Id] = row;
+                structureChanged = true;
+            }
+
+            row.View = view;
+            row.IsLocal.Value = view.IsLocal;
+
+            if (!structureChanged && (i >= _rowList.Count || _rowList[i].PlayerId != view.Id))
+                structureChanged = true;
+        }
+
+        for (int i = 0; i < _staleIds.Count; i++)
+        {
+            _rowsById.Remove(_staleIds[i]);
+            structureChanged = true;
+        }
+
+        if (structureChanged)
+        {
+            var nextOrder = new List<PlayerRowState>(_ordered.Count);
+            for (int i = 0; i < _ordered.Count; i++)
+                nextOrder.Add(_rowsById[_ordered[i].Id]);
+            _rowList.ReplaceAll(nextOrder);
+        }
     }
 
     private void RefreshRoomSummary()
     {
-        if (_roomSummaryText == null)
-            return;
-
         if (_client == null || !_client.IsConnected)
         {
-            _roomSummaryText.text = string.Empty;
+            _roomSummary.Value = string.Empty;
             return;
         }
 
         RoomInfo room = _client.CurrentRoom;
         if (room == null)
         {
-            _roomSummaryText.text = "正在同步房间信息...";
+            _roomSummary.Value = "正在同步房间信息...";
             return;
         }
 
@@ -244,25 +253,20 @@ internal sealed class PlayerListPage : IAndroidPage
             ownerText = $"  ·  房主：{owner.Name}";
         }
 
-        _roomSummaryText.text = $"{room.Name}{ownerText}  ·  {_cards.Count} 人在线";
+        _roomSummary.Value = $"{room.Name}{ownerText}  ·  {_rowList.Count} 人在线";
     }
 
     private void RefreshDynamicFields()
     {
-        MgcPalette theme = AndroidTheme.Current;
         RoomInfo room = _client?.CurrentRoom;
 
-        for (int i = 0; i < _cards.Count; i++)
+        foreach (PlayerRowState row in _rowsById.Values)
         {
-            PlayerCard card = _cards[i];
-            PlayerView p = card.View;
-
-            card.CardBg.SetFill(theme.CardBg);
-
+            PlayerView p = row.View;
             bool isOwner = room != null && !room.IsLobby && room.OwnerPlayerId == p.Id;
             string nameSuffix = isOwner ? "  [房主]" : string.Empty;
-            card.Name.text = p.Name + nameSuffix;
-            card.Name.color = p.IsLocal ? theme.StatusSuccess : theme.TextPrimary;
+            row.Name.Value = p.Name + nameSuffix;
+            row.IsLocal.Value = p.IsLocal;
 
             string platform = p.Platform.ToReadableString();
             string state = p.IsInGame ? "游戏中" : "主菜单";
@@ -271,45 +275,23 @@ internal sealed class PlayerListPage : IAndroidPage
                 ? $"  ·  距离 {distance.Value:F1}m"
                 : string.Empty;
 
-            card.Meta.text = $"{platform}  ·  {state}{distText}";
-            card.Meta.color = theme.TextSecondary;
-
-            if (p.IsLocal)
-            {
-                card.TeleportButton.gameObject.SetActive(false);
-                card.SelfBadgeBg.gameObject.SetActive(true);
-                card.SelfBadgeBg.SetFill(theme.ButtonIdleBg);
-                card.SelfBadgeLabel.color = theme.TextSecondary;
-            }
-            else
-            {
-                card.SelfBadgeBg.gameObject.SetActive(false);
-                card.TeleportButton.gameObject.SetActive(true);
-                bool canTeleport = distance.HasValue;
-                card.TeleportButton.interactable = canTeleport;
-                card.TeleportBg.SetFill(canTeleport ? theme.Highlight : theme.ButtonIdleBg);
-                card.TeleportLabel.color = canTeleport ? theme.TextOnHighlight : theme.TextSecondary;
-            }
+            row.Meta.Value = $"{platform}  ·  {state}{distText}";
+            row.CanTeleport.Value = !p.IsLocal && distance.HasValue;
         }
     }
 
     private void RefreshEmptyState()
     {
-        if (_emptyText == null)
-            return;
-
-        string msg = null;
         if (_client == null)
-            msg = "联机未启用";
+            _emptyMessage.Value = "联机未启用";
         else if (!_client.IsConnected)
-            msg = "未连接到服务器，请先在「联机连接」页连接。";
+            _emptyMessage.Value = "未连接到服务器，请先在「连接服务器」页连接。";
         else if (_client.CurrentRoom == null)
-            msg = "正在同步玩家名单...";
-        else if (_cards.Count == 0)
-            msg = "当前房间暂无玩家";
-
-        _emptyText.text = msg ?? string.Empty;
-        _emptyText.gameObject.SetActive(!string.IsNullOrEmpty(msg));
+            _emptyMessage.Value = "正在同步玩家名单...";
+        else if (_rowList.Count == 0)
+            _emptyMessage.Value = "当前房间暂无玩家";
+        else
+            _emptyMessage.Value = string.Empty;
     }
 
     private void OnTeleportClicked(int playerId)
@@ -331,27 +313,28 @@ internal sealed class PlayerListPage : IAndroidPage
 
     private void OnRosterChanged()
     {
-        PopulatePlayers();
+        SyncRoster();
         Refresh();
     }
 
     private void OnDisconnected(string reason)
     {
-        PopulatePlayers();
+        SyncRoster();
         Refresh();
     }
 
-    private sealed class PlayerCard
+    private sealed class PlayerRowState
     {
-        public GameObject Root;
-        public RoundedRect CardBg;
-        public Text Name;
-        public Text Meta;
-        public Button TeleportButton;
-        public RoundedRect TeleportBg;
-        public Text TeleportLabel;
-        public RoundedRect SelfBadgeBg;
-        public Text SelfBadgeLabel;
-        public PlayerView View;
+        public int PlayerId { get; }
+        public PlayerView View { get; set; }
+        public Signal<bool> IsLocal { get; } = Signal.Of(false);
+        public Signal<string> Name { get; } = Signal.Of(string.Empty);
+        public Signal<string> Meta { get; } = Signal.Of(string.Empty);
+        public Signal<bool> CanTeleport { get; } = Signal.Of(false);
+
+        public PlayerRowState(int playerId)
+        {
+            PlayerId = playerId;
+        }
     }
 }

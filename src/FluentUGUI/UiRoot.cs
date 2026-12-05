@@ -22,6 +22,7 @@ public sealed class UiRootOptions
     public Font Font { get; set; }
     public bool DontDestroyOnLoad { get; set; } = true;
     public bool EnsureEventSystem { get; set; } = true;
+    public bool AddGraphicRaycaster { get; set; } = true;
 }
 
 /// <summary>
@@ -93,7 +94,8 @@ public sealed class UiRoot : IDisposable
         scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
         scaler.matchWidthOrHeight = options.MatchWidthOrHeight;
 
-        canvasGo.AddComponent<GraphicRaycaster>();
+        if (options.AddGraphicRaycaster)
+            canvasGo.AddComponent<GraphicRaycaster>();
 
         var scope = new UiScope();
         UiScope.AttachTo(canvasGo, scope);

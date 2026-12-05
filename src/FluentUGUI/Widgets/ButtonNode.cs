@@ -210,6 +210,12 @@ public sealed class ButtonNode : UiNode
             layout.childControlHeight = true;
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = true;
+
+            if (context.ParentAxis == LayoutAxis.Vertical && !FlexWeight.HasValue && !ExplicitFlexibleHeight.HasValue)
+                ExplicitFlexibleHeight = 0f;
+            else if (context.ParentAxis == LayoutAxis.Horizontal && !FlexWeight.HasValue && !ExplicitFlexibleWidth.HasValue)
+                ExplicitFlexibleWidth = 0f;
+
             _customChild.Mount(go.transform, context.WithParentAxis(LayoutAxis.Vertical));
         }
         else
