@@ -1,61 +1,35 @@
-# Repository Instructions
+# 仓库说明
 
-## Build and Test
+## 构建与测试
 
-Use `scripts\build.ps1` for all repository builds and test runs. Do not invoke `dotnet build` or
-`dotnet test` directly — the script owns the test gate described below.
+所有构建和测试统一通过 `scripts\build.ps1` 执行，不直接调用 `dotnet build` 或 `dotnet test`。
 
-- Build: `.\scripts\build.ps1 -Configuration Debug -SkipRestore`
-- Build and test: `.\scripts\build.ps1 -Configuration Debug -SkipRestore -RunTests`
-- One project: `.\scripts\build.ps1 -Project DedicatedServer -Configuration Debug -SkipRestore -RunTests`
-- Switch Unity game DLL target: `.\scripts\build.ps1 -Project Unity -GameTarget Windows -Configuration Debug -SkipRestore`
+- 全量构建：`.\scripts\build.ps1 -Configuration Debug -SkipRestore`
+- 构建并测试：`.\scripts\build.ps1 -Configuration Debug -SkipRestore -RunTests`
+- 单项目构建测试：`.\scripts\build.ps1 -Project DedicatedServer -Configuration Debug -SkipRestore -RunTests`
+- 切换 Unity 游戏 DLL 目标：`.\scripts\build.ps1 -Project Unity -GameTarget Windows -Configuration Debug -SkipRestore`
 
-`-Project` accepts a project name under `src\` (`Core`, `Client`, `Server`, `Unity`, `FluentUGUI`,
-`Desktop`, `Android`, `DedicatedServer`) and restricts the run to that project and its dependency
-closure. Omit it to build the whole solution. Note that `Server` is the reusable library, while
-`DedicatedServer` is the standalone executable.
+参数说明：
 
-`-GameTarget` (`Windows` or `Android`) passes `-p:GameTarget=<value>` to MSBuild so Unity-facing
-projects pick the matching game DLLs under `lib\`. Omit it to use each `.csproj`'s default target.
+- `-Project`：指定 `src\` 下的项目名（`Core`、`Client`、`Server`、`Unity`、`FluentUGUI`、`Desktop`、`Android`、`DedicatedServer`），仅构建该项目及其依赖闭包；省略时构建整个解决方案。其中 `Server` 是可复用服务端库，`DedicatedServer` 是独立可执行服务端。
+- `-GameTarget`：`Windows` 或 `Android`，向 MSBuild 传入 `-p:GameTarget=<value>` 以选用 `lib\` 下对应平台的游戏 DLL；省略时采用各 `.csproj` 默认值。
+- `-RunTests`：省略 `-Project` 时运行全部测试项目；指定 `-Project` 时，按 `ProjectReference` 传递引用图运行相关测试项目。测试项目发现规则为 `src\` 或 `tests\` 下名称以 `.Test` 或 `.Tests` 结尾的目录。无匹配测试项目、缺少结果文件或执行测试数为 0 都会导致构建失败。如提示缺少包，去掉 `-SkipRestore` 重跑。
+- `-SkipWebUI`：构建 `DedicatedServer` 时默认会同时构建 React 前端到 `src\DedicatedServer\wwwroot`，其他目标默认跳过；传入此参数可对 `DedicatedServer` 也跳过前端构建。
 
-Without `-Project`, every test project runs. With `-Project`, the script runs test projects that
-transitively reference the named project (`ProjectReference` graph, not directory naming). Test
-projects are discovered as directories ending in `.Test` or `.Tests` under `src\` or `tests\`.
+## 文档索引
 
-`-RunTests` is a hard gate: no matching test project, a missing result file, or zero executed tests
-all fail the build. If missing packages are reported, re-run without `-SkipRestore`.
+改动对应区域前先查阅以下参考文档：
 
-Building `DedicatedServer` also builds its React Web UI into `src\DedicatedServer\wwwroot`. Every
-other target skips it; pass `-SkipWebUI` to skip it for `DedicatedServer` as well.
-
-## Documentation Map
-
-Read the relevant reference(s) before making changes in these areas:
-
-| Area | Read first |
+| 领域 | 文档 |
 | --- | --- |
-| Shared domain vocabulary & relationships | `CONTEXT.md` |
-| Unity scene flow, Player hierarchy, physics, skins, Opening, Cursor | `docs/agent/game-runtime.md` |
-| State, Skin, Opening sync protocols & roster ownership | `docs/agent/state-synchronization.md` |
-| Room rules, membership generation, scoped packets & ordering | `docs/agent/room-system.md` |
-| UI facades (`IMultiplayerClient`, `IMultiplayerServer`, `IGameManager`, `MultiplayerCore`) & `Desktop` / `Android` hosts | `docs/agent/ui-facade.md` |
-| Standalone `DedicatedServer`, observation service, `/api/v1` & React Web UI | `docs/agent/dedicated-server.md` |
+| 核心领域术语与概念关系 | `CONTEXT.md` |
+| Unity 场景流转、Player 层级、物理、皮肤、出罐、光标 | `docs/agent/game-runtime.md` |
+| 姿态、皮肤、出罐同步协议与名单归属 | `docs/agent/state-synchronization.md` |
+| 房间规则、成员代次、作用域包与保序 | `docs/agent/room-system.md` |
+| UI 门面（`IMultiplayerClient`、`IMultiplayerServer`、`IGameManager`、`MultiplayerCore`）与 `Desktop` / `Android` 宿主 | `docs/agent/ui-facade.md` |
+| 独立服务端 `DedicatedServer`、观测服务、`/api/v1` 与 React Web UI | `docs/agent/dedicated-server.md` |
 
-## Collaboration Guidelines
+## 开发约定
 
-- When encountering something you do not understand or cannot resolve, ask clarifying questions
-  instead of repeatedly guessing and experimenting.
-- UI hosts (`Desktop`, `Android`) access multiplayer business through `IMultiplayerClient` and
-  `IMultiplayerServer`, and read scene state / in-game object references from `IGameManager`.
-  `MultiplayerCore` owns the DI container lifecycle. Add business capabilities to the existing
-  facades and game references to `IGameManager` instead of introducing new service roots.
-- Treat Unity object names and casing in `docs/agent/game-runtime.md` as exact. Do not infer object
-  or component responsibilities from names alone; confirm them from code, runtime inspection, or the
-  user.
-- Keep each document within its boundary:
-  - `CONTEXT.md`: domain vocabulary and relationships only.
-  - `docs/agent/game-runtime.md`: Unity runtime hierarchy, components, coordinate spaces, and
-    verified in-game behavior.
-  - Update the relevant document as new facts are confirmed.
-- Treat the current 3-object `PlayerState` (`Player` / `Slider` / `Handle` at 60 Hz) as a verified
-  baseline, not an immutable final design; keep state sampling and application easy to iterate on.
+- UI 宿主（`Desktop`、`Android`）通过 `IMultiplayerClient` 与 `IMultiplayerServer` 访问联机业务，通过 `IGameManager` 读取场景状态与游戏对象引用，`MultiplayerCore` 负责 DI 容器生命周期。新增业务能力扩展现有门面，新增游戏引用扩展 `IGameManager`。
+- `docs/agent/game-runtime.md` 中的 Unity 对象路径和大小写以游戏运行时实际名称为准。
