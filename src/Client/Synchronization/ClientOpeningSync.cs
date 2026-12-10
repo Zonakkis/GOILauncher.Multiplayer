@@ -63,7 +63,7 @@ namespace GOILauncher.Multiplayer.Client.Synchronization
             _subscriptions.Add(_eventBus.Subscribe<RoomMembershipChangedEvent>(OnRoomChanged));
             _subscriptions.Add(_eventBus.Subscribe<ServerDisconnectedEvent>(OnDisconnected));
             _subscriptions.Add(_eventBus.Subscribe<PlayerLeftEvent>(OnPlayerLeft));
-            _subscriptions.Add(_eventBus.Subscribe<PlayerQuitGameEvent>(OnPlayerQuitGame));
+            _subscriptions.Add(_eventBus.Subscribe<PlayerStatusChangedEvent>(OnPlayerStatusChanged));
         }
 
         /// <summary>
@@ -106,7 +106,7 @@ namespace GOILauncher.Multiplayer.Client.Synchronization
         private void SendLocalOpening()
         {
             if (!_networkClient.IsConnected || _players.LocalMembershipId == 0 ||
-                !_localOpening.HasValue)
+                !_localOpening.HasValue || _players.LocalPlayer == null || !_players.LocalPlayer.IsPlaying)
             {
                 return;
             }
@@ -130,7 +130,7 @@ namespace GOILauncher.Multiplayer.Client.Synchronization
             }
 
             PlayerInfo player;
-            if (!_players.TryGetPlayer(packet.PlayerId, out player) || !player.IsInGame) return;
+            if (!_players.TryGetPlayer(packet.PlayerId, out player) || !player.IsPlaying) return;
 
             _remoteOpenings[packet.PlayerId] = new OpeningCountdown(packet.State, _clock());
             _eventBus.Publish(new PlayerOpeningReceivedEvent(packet.PlayerId, packet.State));
@@ -153,9 +153,12 @@ namespace GOILauncher.Multiplayer.Client.Synchronization
             _remoteOpenings.Remove(e.PlayerId);
         }
 
-        private void OnPlayerQuitGame(PlayerQuitGameEvent e)
+        private void OnPlayerStatusChanged(PlayerStatusChangedEvent e)
         {
-            _remoteOpenings.Remove(e.Player.Id);
+            if (e.Player != null && !e.Player.IsPlaying)
+            {
+                _remoteOpenings.Remove(e.Player.Id);
+            }
         }
 
         public void Dispose()

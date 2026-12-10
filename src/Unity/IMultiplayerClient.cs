@@ -75,10 +75,28 @@ namespace GOILauncher.Multiplayer.Unity
         void SendMessage(MessageType type, string message);
 
         /// <summary>
-        /// 把本地玩家传送到指定玩家处。对方当前没有远端实例（未在游戏中、实例池已满、
-        /// 本地自己不在游戏里）或传的是自己的 Id 时什么都不做。
-        /// PlayerView.Distance 有值即"能传送过去"，UI 按它决定按钮的可用性。
+        /// 把本地玩家传送到指定玩家处。对方当前没有远端实例（未在游戏中、旁观中、实例池已满、
+        /// 本地自己不在游戏里或正在旁观）或传的是自己的 Id 时什么都不做。
+        /// UI 按 <see cref="PlayerView.CanTeleport"/> 决定按钮可用性。
         /// </summary>
         void TeleportTo(int playerId);
+
+        /// <summary>当前本地玩家是否处于旁观模式。</summary>
+        bool IsSpectating { get; }
+
+        /// <summary>当前正在旁观的目标玩家 ID；未旁观时为 null。</summary>
+        int? SpectatingPlayerId { get; }
+
+        /// <summary>进入旁观、切换旁观目标或退出旁观时触发。</summary>
+        event Action SpectateStateChanged;
+
+        /// <summary>开始旁观指定玩家，或在旁观期间无缝切换到该玩家。</summary>
+        bool StartSpectating(int playerId);
+
+        /// <summary>退出旁观模式并恢复本地玩家控制。</summary>
+        void StopSpectating();
+
+        /// <summary>在当前可旁观玩家之间切换目标（正数下一个，负数上一个）。</summary>
+        bool SwitchSpectateTarget(int direction);
     }
 }

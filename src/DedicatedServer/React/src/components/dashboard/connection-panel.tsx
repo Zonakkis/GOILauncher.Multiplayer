@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronRight, Circle, Handshake, LockKeyhole, Play, Users } from "lucide-react";
+import { ChevronRight, Circle, Eye, Handshake, LockKeyhole, Play, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import type { ConnectionRowView, RoomItemView } from "@/lib/dashboard";
@@ -91,6 +91,8 @@ export function ConnectionPanel({ selected, connections, isRunning }: Connection
                           <Handshake className="size-3.5" />
                           握手中
                         </span>
+                      ) : connection.status === "Spectating" ? (
+                        <Eye className="state-spectating" aria-label="旁观中" />
                       ) : connection.isInGame ? (
                         <Play className="state-in-game" aria-label="游戏中" />
                       ) : (

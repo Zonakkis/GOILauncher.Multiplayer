@@ -9,7 +9,7 @@ namespace GOILauncher.Multiplayer.Core.Data.Models
         private readonly int _id;
         private readonly string _name;
         private readonly Platform _platform;
-        private readonly bool _isInGame;
+        private readonly PlayerStatus _status;
 
         public int Id
         {
@@ -26,22 +26,37 @@ namespace GOILauncher.Multiplayer.Core.Data.Models
             get { return _platform; }
         }
 
-        public bool IsInGame
+        public PlayerStatus Status
         {
-            get { return _isInGame; }
+            get { return _status; }
         }
 
-        public PlayerInfo(int id, string name, Platform platform, bool isInGame)
+        public bool IsInGame
+        {
+            get { return _status.IsInGame(); }
+        }
+
+        public bool IsPlaying
+        {
+            get { return _status.IsPlaying(); }
+        }
+
+        public bool IsSpectating
+        {
+            get { return _status.IsSpectating(); }
+        }
+
+        public PlayerInfo(int id, string name, Platform platform, PlayerStatus status)
         {
             _id = id;
             _name = name;
             _platform = platform;
-            _isInGame = isInGame;
+            _status = status;
         }
 
-        public PlayerInfo WithIsInGame(bool isInGame)
+        public PlayerInfo WithStatus(PlayerStatus status)
         {
-            return new PlayerInfo(_id, _name, _platform, isInGame);
+            return new PlayerInfo(_id, _name, _platform, status);
         }
     }
 }

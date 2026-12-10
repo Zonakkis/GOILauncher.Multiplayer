@@ -47,7 +47,7 @@ namespace GOILauncher.Multiplayer.Tests.Server
             {
                 Events.Publish(new ClientConnectedEvent(id, endPoint ?? new IPEndPoint(IPAddress.Loopback, 5000 + id)));
                 Dispatcher.Receive(new C2SClientHandShakePacket
-                { PlayerName = "p" + id, Platform = Platform.PC, IsInGame = false }, id);
+                { PlayerName = "p" + id, Platform = Platform.PC, Status = PlayerStatus.NotInGame }, id);
             }
 
             public RoomMembership Member(int id)

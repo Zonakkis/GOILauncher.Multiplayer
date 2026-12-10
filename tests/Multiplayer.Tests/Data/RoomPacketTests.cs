@@ -47,8 +47,8 @@ namespace GOILauncher.Multiplayer.Tests.Data
         {
             var snapshot = new S2CPlayerListPacket { Room = new RoomInfo(2, "room", true, 3, 2, 0), Members = new List<RoomMemberInfo>
             {
-                new RoomMemberInfo(new PlayerInfo(0, "owner", Platform.PC, true), 7),
-                new RoomMemberInfo(new PlayerInfo(8, "other", Platform.PC, false), 11)
+                new RoomMemberInfo(new PlayerInfo(0, "owner", Platform.PC, PlayerStatus.Playing), 7),
+                new RoomMemberInfo(new PlayerInfo(8, "other", Platform.PC, PlayerStatus.Spectating), 11)
             } };
             RoundTrip(snapshot).Should().BeEquivalentTo(snapshot, options => options.ComparingByMembers<RoomMemberInfo>());
             var directory = new S2CRoomListPacket { Rooms = new List<RoomInfo> { new RoomInfo(0, "大厅", false, 0, 0, null), snapshot.Room } };
@@ -80,9 +80,9 @@ namespace GOILauncher.Multiplayer.Tests.Data
         public static IEnumerable<INetSerializable> ScopedPackets()
         {
             var scope = new RoomPacketScope(ulong.MaxValue - 1, ulong.MaxValue);
-            yield return new S2CPlayerJoinedPacket { Scope = scope, PlayerId = 4, PlayerName = "name", Platform = Platform.PC, IsInGame = true };
+            yield return new S2CPlayerJoinedPacket { Scope = scope, PlayerId = 4, PlayerName = "name", Platform = Platform.PC, Status = PlayerStatus.Playing };
             yield return new S2CPlayerLeftPacket { Scope = scope, PlayerId = 4 };
-            yield return new S2CIsInGameUpdatePacket { Scope = scope, PlayerId = 4, IsInGame = true };
+            yield return new S2CPlayerStatusUpdatePacket { Scope = scope, PlayerId = 4, Status = PlayerStatus.Spectating };
             yield return new S2CPlayerStatePacket { Scope = scope, PlayerId = 4, Sequence = 123 };
             yield return new S2CChatMessagePacket { Scope = scope, PlayerId = 4, Content = "chat", Timestamp = 123 };
             yield return new S2CSkinManifestPacket { Scope = scope, PlayerId = 4, State = SkinTestData.Vanilla(1) };

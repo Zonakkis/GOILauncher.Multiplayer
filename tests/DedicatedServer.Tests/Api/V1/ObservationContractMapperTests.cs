@@ -30,7 +30,7 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Tests.Api.V1
                         7,
                         "player",
                         Platform.PC,
-                        true,
+                        PlayerStatus.Spectating,
                         -1,
                         null,
                         new TrafficObservation(120, 118, 4800, 4600, 2, 1),
@@ -58,6 +58,8 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Tests.Api.V1
             dto.Rooms.Single().MaxPlayers.Should().BeNull();
             dto.Connections.Single().RoomId.Should().BeNull();
             dto.Connections.Single().Platform.Should().Be("PC");
+            dto.Connections.Single().Status.Should().Be("Spectating");
+            dto.Connections.Single().IsInGame.Should().BeTrue();
             dto.Connections.Single().Traffic.PacketLossPercent.Should().Be(1);
         }
 

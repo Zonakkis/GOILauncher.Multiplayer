@@ -10,6 +10,7 @@ using GOILauncher.Multiplayer.Unity.Events;
 using GOILauncher.Multiplayer.Unity.Extensions;
 using GOILauncher.Multiplayer.Unity.Models;
 using GOILauncher.Multiplayer.Unity.Player;
+using GOILauncher.Multiplayer.Unity.Spectating;
 using UnityEngine;
 
 namespace GOILauncher.Multiplayer.Unity
@@ -39,17 +40,22 @@ namespace GOILauncher.Multiplayer.Unity
         public IClientEventBus EventBus { get; set; }
         public IGameManager GameManager { get; set; }
         public IPlayerManager PlayerManager { get; set; }
+        public ISpectatorService SpectatorService { get; set; }
+
+        public bool IsSpectating => SpectatorService != null && SpectatorService.IsSpectating;
+        public int? SpectatingPlayerId => SpectatorService?.TargetPlayerId;
 
         public event Action Connected;
         public event Action<string> Disconnected;
         public event Action<Message> ChatMessageReceived;
         public event Action PlayerListUpdated;
+        public event Action SpectateStateChanged;
 
 
         /// <summary>
         /// 本地玩家的视图。只读。
         /// </summary>
-        public PlayerView LocalPlayer => new PlayerView(PlayerService.LocalPlayer.Id, PlayerService, PlayerManager);
+        public PlayerView LocalPlayer => new PlayerView(PlayerService.LocalPlayer.Id, PlayerService, PlayerManager, SpectatorService);
 
 
         /// <summary>
@@ -60,7 +66,7 @@ namespace GOILauncher.Multiplayer.Unity
             get
             {
                 foreach (PlayerInfo info in PlayerService.Players)
-                    yield return new PlayerView(info.Id, PlayerService, PlayerManager);
+                    yield return new PlayerView(info.Id, PlayerService, PlayerManager, SpectatorService);
             }
         }
 
@@ -73,7 +79,7 @@ namespace GOILauncher.Multiplayer.Unity
                 return false;
             }
 
-            player = new PlayerView(info.Id, PlayerService, PlayerManager);
+            player = new PlayerView(info.Id, PlayerService, PlayerManager, SpectatorService);
             return true;
         }
 
@@ -95,6 +101,7 @@ namespace GOILauncher.Multiplayer.Unity
             EventBus.Subscribe<CurrentRoomChangedEvent>(e => CurrentRoomChanged?.Invoke());
             EventBus.Subscribe<RoomOperationCompletedEvent>(e => RoomOperationCompleted?.Invoke(e.Result));
             EventBus.Subscribe<ChatHistoryResetEvent>(e => ChatHistoryReset?.Invoke());
+            EventBus.Subscribe<SpectateStateChangedEvent>(e => SpectateStateChanged?.Invoke());
         }
 
         private void Update()
@@ -104,7 +111,8 @@ namespace GOILauncher.Multiplayer.Unity
 
         public void Connect(string host, int port, string playerName)
         {
-            var playerInfo = new PlayerInfo(0, playerName, Application.platform.ToPlatform(), GameManager.IsInGame);
+            var status = GameManager.IsInGame ? PlayerStatus.Playing : PlayerStatus.NotInGame;
+            var playerInfo = new PlayerInfo(0, playerName, Application.platform.ToPlatform(), status);
 
             PlayerService.SetLocalPlayerInfo(playerInfo);
             ClientService.Connect(host, port);
@@ -134,6 +142,9 @@ namespace GOILauncher.Multiplayer.Unity
         /// </summary>
         public void TeleportTo(int playerId)
         {
+            if (IsSpectating)
+                return;
+
             // 本地不在游戏里时 PlayerManager.LocalPlayer 为 null；
             // 传自己的 Id 时 GetPlayer 返回的是 LocalPlayer，as RemotePlayer 自然落空，
             // 所以"能不能传"这两种情况都不用单独判。
@@ -145,14 +156,29 @@ namespace GOILauncher.Multiplayer.Unity
             local.TeleportTo(target.transform);
         }
 
+        public bool StartSpectating(int playerId)
+        {
+            return SpectatorService != null && SpectatorService.StartSpectating(playerId);
+        }
+
+        public void StopSpectating()
+        {
+            SpectatorService?.StopSpectating();
+        }
+
+        public bool SwitchSpectateTarget(int direction)
+        {
+            return SpectatorService != null && SpectatorService.SwitchTarget(direction);
+        }
+
         private void OnGameStartedEvent(GameStartedEvent @event)
         {
-            PlayerService.SetIsInGame(true);
+            PlayerService.SetStatus(PlayerStatus.Playing);
         }
 
         private void OnGameQuitEvent(GameQuitEvent @event)
         {
-            PlayerService.SetIsInGame(false);
+            PlayerService.SetStatus(PlayerStatus.NotInGame);
         }
 
         private void OnPlayerListUpdatedEvent(PlayerListUpdatedEvent @event)

@@ -52,12 +52,23 @@ namespace GOILauncher.Multiplayer.Tests.Server
         }
 
         [Test]
-        public void RelaysOnlyToOtherPlayersInGame_Unreliably()
+        public void SpectatingSender_IsDropped()
         {
-            AddPlayer(SenderId, true);
-            AddPlayer(2, true);
-            AddPlayer(3, false);
-            AddPlayer(4, true);
+            AddPlayer(SenderId, PlayerStatus.Spectating);
+            AddPlayer(2, PlayerStatus.Playing);
+
+            Relay(SenderId, 7);
+
+            _networkServer.Sent.Should().BeEmpty();
+        }
+
+        [Test]
+        public void RelaysToPlayingAndSpectatingPeers_ButNotPlayersOutsideGame()
+        {
+            AddPlayer(SenderId, PlayerStatus.Playing);
+            AddPlayer(2, PlayerStatus.Playing);
+            AddPlayer(3, PlayerStatus.NotInGame);
+            AddPlayer(4, PlayerStatus.Spectating);
 
             Relay(SenderId, 7);
 
@@ -87,7 +98,12 @@ namespace GOILauncher.Multiplayer.Tests.Server
 
         private void AddPlayer(int id, bool isInGame)
         {
-            _playerService.AddPlayer(id, isInGame);
+            AddPlayer(id, isInGame ? PlayerStatus.Playing : PlayerStatus.NotInGame);
+        }
+
+        private void AddPlayer(int id, PlayerStatus status)
+        {
+            _playerService.AddPlayer(id, status);
         }
 
         private sealed class StubServerPlayerService : IPlayerService
@@ -101,9 +117,9 @@ namespace GOILauncher.Multiplayer.Tests.Server
                 return _players.TryGetValue(playerId, out player);
             }
 
-            public void AddPlayer(int id, bool isInGame)
+            public void AddPlayer(int id, PlayerStatus status)
             {
-                _players[id] = new PlayerInfo(id, "p" + id, Platform.PC, isInGame);
+                _players[id] = new PlayerInfo(id, "p" + id, Platform.PC, status);
             }
         }
     }

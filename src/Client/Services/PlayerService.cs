@@ -19,7 +19,7 @@ namespace GOILauncher.Multiplayer.Client.Services
         private readonly ILogger<PlayerService> _logger;
         private readonly Dictionary<int, PlayerInfo> _players = new Dictionary<int, PlayerInfo>();
         private readonly Dictionary<int, ulong> _memberships = new Dictionary<int, ulong>();
-        public PlayerInfo LocalPlayer { get; private set; } = new PlayerInfo(0, "", Platform.PC, false);
+        public PlayerInfo LocalPlayer { get; private set; } = new PlayerInfo(0, "", Platform.PC, PlayerStatus.NotInGame);
         public IEnumerable<PlayerInfo> Players => _players.Values;
         public ulong LocalMembershipId
         {
@@ -32,7 +32,7 @@ namespace GOILauncher.Multiplayer.Client.Services
         {
             _dispatcher.RegisterStruct<S2CPlayerJoinedPacket>(OnPlayerJoined);
             _dispatcher.RegisterStruct<S2CPlayerLeftPacket>(OnPlayerLeft);
-            _dispatcher.RegisterStruct<S2CIsInGameUpdatePacket>(OnIsInGameUpdate);
+            _dispatcher.RegisterStruct<S2CPlayerStatusUpdatePacket>(OnPlayerStatusUpdate);
             _eventBus.Subscribe<ServerHandshakeEvent>(OnServerHandshake);
             _eventBus.Subscribe<ServerDisconnectedEvent>(OnServerDisconnected);
         }
@@ -57,20 +57,21 @@ namespace GOILauncher.Multiplayer.Client.Services
             }
         }
         public void SetLocalPlayerInfo(PlayerInfo info) { LocalPlayer = info; }
-        public void SetIsInGame(bool isInGame)
+        public void SetStatus(PlayerStatus status)
         {
-            LocalPlayer = LocalPlayer.WithIsInGame(isInGame);
+            if (!status.IsValid()) return;
+            LocalPlayer = LocalPlayer.WithStatus(status);
             _players[LocalPlayer.Id] = LocalPlayer;
-            _networkClient.Send(new C2SIsInGameUpdatePacket(isInGame), DeliveryMethod.ReliableOrdered);
+            _networkClient.Send(new C2SPlayerStatusUpdatePacket(status), DeliveryMethod.ReliableOrdered);
             _eventBus.Publish(new PlayerListUpdatedEvent());
         }
         private void OnServerHandshake(ServerHandshakeEvent e)
         {
             _players.Clear(); _memberships.Clear();
-            LocalPlayer = new PlayerInfo(e.PlayerId, LocalPlayer.Name, LocalPlayer.Platform, LocalPlayer.IsInGame);
+            LocalPlayer = new PlayerInfo(e.PlayerId, LocalPlayer.Name, LocalPlayer.Platform, LocalPlayer.Status);
             _players[e.PlayerId] = LocalPlayer;
             _networkClient.Send(new C2SClientHandShakePacket
-            { PlayerName = LocalPlayer.Name, Platform = LocalPlayer.Platform, IsInGame = LocalPlayer.IsInGame }, DeliveryMethod.ReliableOrdered);
+            { PlayerName = LocalPlayer.Name, Platform = LocalPlayer.Platform, Status = LocalPlayer.Status }, DeliveryMethod.ReliableOrdered);
             _logger.Info("Local player identity ready: {PlayerId}.", LocalPlayer.Id);
             _eventBus.Publish(new LocalPlayerReadyEvent(LocalPlayer));
             _eventBus.Publish(new PlayerListUpdatedEvent());
@@ -78,7 +79,7 @@ namespace GOILauncher.Multiplayer.Client.Services
         private void OnServerDisconnected(ServerDisconnectedEvent e)
         {
             _players.Clear(); _memberships.Clear();
-            LocalPlayer = new PlayerInfo(0, LocalPlayer.Name, LocalPlayer.Platform, false);
+            LocalPlayer = new PlayerInfo(0, LocalPlayer.Name, LocalPlayer.Platform, PlayerStatus.NotInGame);
             _eventBus.Publish(new PlayerListUpdatedEvent());
         }
         private void OnPlayerJoined(S2CPlayerJoinedPacket packet, PacketSender _)
@@ -87,10 +88,11 @@ namespace GOILauncher.Multiplayer.Client.Services
                 || packet.Scope.PlayerMembershipId == 0 || packet.PlayerId == LocalPlayer.Id) return;
             ulong existing;
             if (_memberships.TryGetValue(packet.PlayerId, out existing)) return;
-            _players[packet.PlayerId] = new PlayerInfo(packet.PlayerId, packet.PlayerName, packet.Platform, packet.IsInGame);
+            var status = packet.Status.IsValid() ? packet.Status : PlayerStatus.NotInGame;
+            _players[packet.PlayerId] = new PlayerInfo(packet.PlayerId, packet.PlayerName, packet.Platform, status);
             _memberships[packet.PlayerId] = packet.Scope.PlayerMembershipId;
             _logger.Info("Player {PlayerId} joined the room.", packet.PlayerId);
-            _eventBus.Publish(new PlayerJoinedEvent(packet.PlayerId, packet.PlayerName, packet.Platform, packet.IsInGame));
+            _eventBus.Publish(new PlayerJoinedEvent(packet.PlayerId, packet.PlayerName, packet.Platform, status));
             _eventBus.Publish(new PlayerListUpdatedEvent());
         }
         private void OnPlayerLeft(S2CPlayerLeftPacket packet, PacketSender _)
@@ -102,16 +104,15 @@ namespace GOILauncher.Multiplayer.Client.Services
             _eventBus.Publish(new PlayerLeftEvent(player.Id, player.Name, player.Platform));
             _eventBus.Publish(new PlayerListUpdatedEvent());
         }
-        private void OnIsInGameUpdate(S2CIsInGameUpdatePacket packet, PacketSender _)
+        private void OnPlayerStatusUpdate(S2CPlayerStatusUpdatePacket packet, PacketSender _)
         {
-            if (!AcceptsRemote(packet.PlayerId, packet.Scope)) return;
+            if (!packet.Status.IsValid() || !AcceptsRemote(packet.PlayerId, packet.Scope)) return;
             var player = _players[packet.PlayerId];
-            var updated = player.WithIsInGame(packet.IsInGame);
+            var updated = player.WithStatus(packet.Status);
             _players[packet.PlayerId] = updated;
-            if (player.IsInGame != updated.IsInGame)
+            if (player.Status != updated.Status)
             {
-                if (updated.IsInGame) _eventBus.Publish(new PlayerEnteredGameEvent(updated));
-                else _eventBus.Publish(new PlayerQuitGameEvent(updated));
+                _eventBus.Publish(new PlayerStatusChangedEvent(updated, player.Status));
             }
             _eventBus.Publish(new PlayerListUpdatedEvent());
         }

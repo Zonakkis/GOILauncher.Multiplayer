@@ -26,6 +26,6 @@ namespace GOILauncher.Multiplayer.Client.Services
         bool TryGetPlayer(int playerId, out PlayerInfo player);
 
         void SetLocalPlayerInfo(PlayerInfo info);
-        void SetIsInGame(bool isInGame);
+        void SetStatus(PlayerStatus status);
     }
 }

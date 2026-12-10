@@ -37,7 +37,7 @@ namespace GOILauncher.Multiplayer.Unity.Player
             }
 
             var localPlayer = PlayerManager.LocalPlayer;
-            if (localPlayer == null)
+            if (localPlayer == null || localPlayer.IsFrozenForSpectating)
             {
                 _elapsed = 0f;
                 return;

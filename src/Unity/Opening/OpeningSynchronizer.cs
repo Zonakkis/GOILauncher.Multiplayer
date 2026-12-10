@@ -30,6 +30,16 @@ namespace GOILauncher.Multiplayer.Unity.Opening
             _subscriptions.Add(EventBus.Subscribe<GameQuitEvent>(e => ClearLocal()));
             _subscriptions.Add(EventBus.Subscribe<RemotePlayerInstanceCreatedEvent>(e => Apply(e.PlayerId)));
             _subscriptions.Add(EventBus.Subscribe<PlayerOpeningReceivedEvent>(e => Apply(e.PlayerId)));
+            _subscriptions.Add(EventBus.Subscribe<SpectateStateChangedEvent>(OnSpectateStateChanged));
+        }
+
+        private void OnSpectateStateChanged(SpectateStateChangedEvent e)
+        {
+            // 退出旁观切回 Playing 时，服务端在切旁观时已清空出罐缓存，重读一次当前真实进度宣告出去。
+            if (e.WasSpectating && !e.IsSpectating && GameManager.IsInGame)
+            {
+                BeginRead();
+            }
         }
 
         private void BeginRead()

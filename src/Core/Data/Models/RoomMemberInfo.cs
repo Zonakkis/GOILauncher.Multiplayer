@@ -12,11 +12,11 @@ namespace GOILauncher.Multiplayer.Core.Data.Models
         public void Serialize(NetDataWriter writer)
         {
             writer.Put(Player.Id); writer.Put(Player.Name); writer.Put((byte)Player.Platform);
-            writer.Put(Player.IsInGame); writer.Put(MembershipId);
+            writer.Put((byte)Player.Status); writer.Put(MembershipId);
         }
         public void Deserialize(NetDataReader reader)
         {
-            Player = new PlayerInfo(reader.GetInt(), reader.GetString(), (Platform)reader.GetByte(), reader.GetBool());
+            Player = new PlayerInfo(reader.GetInt(), reader.GetString(), (Platform)reader.GetByte(), (PlayerStatus)reader.GetByte());
             MembershipId = reader.GetULong();
         }
     }

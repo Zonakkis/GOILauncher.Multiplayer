@@ -403,7 +403,7 @@ namespace GOILauncher.Multiplayer.Tests.Server
 
             public void AddPlayer(int id)
             {
-                _players[id] = new PlayerInfo(id, "p" + id, Platform.PC, true);
+                _players[id] = new PlayerInfo(id, "p" + id, Platform.PC, PlayerStatus.Playing);
             }
 
             public void RemovePlayer(int id)

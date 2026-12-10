@@ -10,5 +10,10 @@ namespace GOILauncher.Multiplayer.Core.Extensions
         {
             return (Platform)reader.GetByte();
         }
+
+        public static PlayerStatus GetPlayerStatus(this NetDataReader reader)
+        {
+            return (PlayerStatus)reader.GetByte();
+        }
     }
 }

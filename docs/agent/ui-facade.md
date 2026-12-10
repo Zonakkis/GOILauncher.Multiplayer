@@ -57,8 +57,9 @@ UI 宿主通过四个入口访问联机核心与游戏运行时：
 `GOILauncher.Multiplayer.Unity.Player.PlayerView` 仅持有 `Id` 以及 `IPlayerService`、`IPlayerManager` 引用，所有属性现读不缓存，可在列表行中跨帧复用。
 
 - 客户端派生显示值放在 `PlayerView`，操作命令放在门面，不污染协议模型 `PlayerInfo`。
-- `Distance` 为 `null` 表示当前无远端实例（未入关卡、实例池满、首包未到或本地玩家自身），同时直接作为能否传送的判据。
-- 传送链路：`IMultiplayerClient.TeleportTo(playerId)` → `MultiplayerClient` → `LocalPlayer.TeleportTo(Transform)`。列表行组件只发出 `TeleportRequested(playerId)`，由持有门面的外层绑定执行。
+- `Distance` 为 `null` 表示当前无远端实例（未入关卡、旁观中、实例池满、首包未到或本地玩家自身）；`CanTeleport` 在旁观期间返回 `false`，`CanSpectate` / `IsSpectatingTarget` 读透 `ISpectatorService`。
+- 传送链路：`IMultiplayerClient.TeleportTo(playerId)` → `MultiplayerClient` → `LocalPlayer.TeleportTo(Transform)`。
+- 旁观链路：`IMultiplayerClient` 暴露 `IsSpectating`、`SpectatingPlayerId`、`SpectateStateChanged`、`StartSpectating(playerId)`、`StopSpectating()`、`SwitchSpectateTarget(direction)`，由 `SpectatorManager`（纯 C# 状态机）与 `SpectatorController`（冻结/恢复本地 `LocalPlayer` 与跨平台相机接管）承接。Desktop 与 Android 均在屏幕底部居中展示 `SpectatorHudOverlay`。
 
 ## 宿主实现
 

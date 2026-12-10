@@ -9,6 +9,7 @@ using GOILauncher.Multiplayer.Unity.Extensions;
 using GOILauncher.Multiplayer.Unity.Opening;
 using GOILauncher.Multiplayer.Unity.Player;
 using GOILauncher.Multiplayer.Unity.Skin;
+using GOILauncher.Multiplayer.Unity.Spectating;
 using NLog.Targets;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -75,6 +76,7 @@ namespace GOILauncher.Multiplayer.Unity
                     .RegisterMultiplayerServer(core)
                     .RegisterPlayerInstancePool()
                     .RegisterPlayerManager()
+                    .RegisterSpectator(core)
                     .RegisterPlayerStateSynchronizer(core)
                     .RegisterSkinSynchronizer(core)
                     .RegisterOpeningSynchronizer(core);
@@ -92,6 +94,7 @@ namespace GOILauncher.Multiplayer.Unity
                 // Unity 适配层由工厂注册创建 GameObject，必须在初始化时显式实例化。
                 // 纯 C# 的 Module 实现 IStartable，由容器在 Build() 时自动激活。
                 container.Resolve<IGameManager>();
+                container.Resolve<SpectatorController>();
                 container.Resolve<PlayerStateSynchronizer>();
                 container.Resolve<SkinSynchronizer>();
                 container.Resolve<OpeningSynchronizer>();
@@ -145,8 +148,9 @@ namespace GOILauncher.Multiplayer.Unity
             if (core != null)
                 core.SetActive(false);
 
-            // 顺序就三条：先断网，再收场景里的玩家实例，最后才是容器。
-            // 反过来会让断开途中到达的包重新造实例，或者让销毁后的组件被服务回调碰到。
+            // 顺序：先退出旁观恢复本地玩家与相机，再断网、收场景玩家实例，最后释放容器。
+            // 反过来会让卸载联机后场景里残留冻结的本地玩家或失控的相机，或者让断开途中到达的包重新造实例。
+            Try(() => (container.Resolve<ISpectatorService>() as IDisposable)?.Dispose(), "restoring spectator state");
             Try(container.Resolve<IMultiplayerClient>().Disconnect, "disconnecting the client");
             Try(container.Resolve<IMultiplayerServer>().Stop, "stopping the embedded server");
             Try(() => (container.Resolve<IPlayerManager>() as IDisposable).Dispose(), "releasing player instances");
@@ -236,6 +240,22 @@ namespace GOILauncher.Multiplayer.Unity
             As<IPlayerManager>().
             As<IStartable>().
             SingleInstance();
+            return builder;
+        }
+
+        internal static ContainerBuilder RegisterSpectator(this ContainerBuilder builder, GameObject core)
+        {
+            builder.RegisterType<SpectatorManager>()
+                .As<ISpectatorService>()
+                .As<IStartable>()
+                .SingleInstance();
+            builder.RegisterComponent<SpectatorController>(controller =>
+                {
+                    controller.transform.SetParent(core.transform);
+                    controller.Init();
+                })
+                .AsSelf()
+                .SingleInstance();
             return builder;
         }
 

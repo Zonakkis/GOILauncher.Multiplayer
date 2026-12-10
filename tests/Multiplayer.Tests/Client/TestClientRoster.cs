@@ -14,9 +14,9 @@ namespace GOILauncher.Multiplayer.Tests.Client
             // These module tests only read the roster; the real roster handlers are tested separately.
             var players = new PlayerService(new FakeNetworkClient(), new RecordingClientDispatcher(),
                 new ClientEventBus(new Mock<ILogger<EventBus>>().Object), new Mock<ILogger<PlayerService>>().Object);
-            players.SetLocalPlayerInfo(new PlayerInfo(1, "me", Platform.PC, true));
+            players.SetLocalPlayerInfo(new PlayerInfo(1, "me", Platform.PC, PlayerStatus.Playing));
             players.ReplaceRoomRoster(Enumerable.Range(1, 9).Select(id =>
-                new RoomMemberInfo(new PlayerInfo(id, "p" + id, Platform.PC, true), (ulong)id + 1)));
+                new RoomMemberInfo(new PlayerInfo(id, "p" + id, Platform.PC, PlayerStatus.Playing), (ulong)id + 1)));
             return players;
         }
         public static RoomPacketScope Scope(int playerId) => new RoomPacketScope(2, (ulong)playerId + 1);

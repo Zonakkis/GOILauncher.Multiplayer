@@ -39,7 +39,7 @@ namespace GOILauncher.Multiplayer.Tests.Unity
             _gameManager.SetupGet(m => m.IsInGame).Returns(true);
             _instancePool = new Mock<IPlayerInstancePool>();
             _playerService = new FakePlayerService();
-            _playerService.SetLocalPlayerInfo(new PlayerInfo(LocalPlayerId, "me", Platform.PC, true));
+            _playerService.SetLocalPlayerInfo(new PlayerInfo(LocalPlayerId, "me", Platform.PC, PlayerStatus.Playing));
             _playerService.Add(_playerService.LocalPlayer);
 
             _playerManager = new PlayerManager(
@@ -61,7 +61,7 @@ namespace GOILauncher.Multiplayer.Tests.Unity
             _playerService.ReplaceRoomRoster(new[]
             {
                 new RoomMemberInfo(_playerService.LocalPlayer, 10),
-                new RoomMemberInfo(new PlayerInfo(2, "new room", Platform.PC, true), 11)
+                new RoomMemberInfo(new PlayerInfo(2, "new room", Platform.PC, PlayerStatus.Playing), 11)
             });
             _eventBus.Publish(new PlayerRosterReceivedEvent());
             _instancePool.Verify(pool => pool.Rent(It.Is<PlayerInfo>(p => p.Id == 2)), Times.Once);
@@ -86,15 +86,17 @@ namespace GOILauncher.Multiplayer.Tests.Unity
         }
 
         [Test]
-        public void RosterReceived_RentsOnlyForRemotePlayersInGame()
+        public void RosterReceived_RentsOnlyForPlayingRemotePlayers()
         {
-            _playerService.Add(new PlayerInfo(2, "alice", Platform.PC, true));
-            _playerService.Add(new PlayerInfo(3, "bob", Platform.PC, false));
+            _playerService.Add(new PlayerInfo(2, "alice", Platform.PC, PlayerStatus.Playing));
+            _playerService.Add(new PlayerInfo(3, "bob", Platform.PC, PlayerStatus.NotInGame));
+            _playerService.Add(new PlayerInfo(4, "charlie", Platform.PC, PlayerStatus.Spectating));
 
             _eventBus.Publish(new PlayerRosterReceivedEvent());
 
             _instancePool.Verify(pool => pool.Rent(It.Is<PlayerInfo>(p => p.Id == 2)), Times.Once);
             _instancePool.Verify(pool => pool.Rent(It.Is<PlayerInfo>(p => p.Id == 3)), Times.Never);
+            _instancePool.Verify(pool => pool.Rent(It.Is<PlayerInfo>(p => p.Id == 4)), Times.Never);
             _instancePool.Verify(pool => pool.Rent(It.Is<PlayerInfo>(p => p.Id == LocalPlayerId)), Times.Never);
         }
 
@@ -102,7 +104,7 @@ namespace GOILauncher.Multiplayer.Tests.Unity
         public void RosterReceived_OutsideGame_RentsNothing()
         {
             _gameManager.SetupGet(m => m.IsInGame).Returns(false);
-            _playerService.Add(new PlayerInfo(2, "alice", Platform.PC, true));
+            _playerService.Add(new PlayerInfo(2, "alice", Platform.PC, PlayerStatus.Playing));
 
             _eventBus.Publish(new PlayerRosterReceivedEvent());
 
@@ -110,41 +112,54 @@ namespace GOILauncher.Multiplayer.Tests.Unity
         }
 
         [Test]
-        public void PlayerJoinedInGame_RentsAnInstance()
+        public void PlayerJoinedPlaying_RentsAnInstance()
         {
             // PlayerService writes the roster before publishing, so the info is readable here.
-            _playerService.Add(new PlayerInfo(4, "carol", Platform.PC, true));
+            _playerService.Add(new PlayerInfo(4, "carol", Platform.PC, PlayerStatus.Playing));
 
-            _eventBus.Publish(new PlayerJoinedEvent(4, "carol", Platform.PC, true));
+            _eventBus.Publish(new PlayerJoinedEvent(4, "carol", Platform.PC, PlayerStatus.Playing));
 
             _instancePool.Verify(pool => pool.Rent(It.Is<PlayerInfo>(p => p.Id == 4)), Times.Once);
         }
 
         [Test]
-        public void PlayerJoinedOutsideGame_RentsNothing()
+        public void PlayerJoinedNotPlaying_RentsNothing()
         {
-            _playerService.Add(new PlayerInfo(4, "carol", Platform.PC, false));
+            _playerService.Add(new PlayerInfo(4, "carol", Platform.PC, PlayerStatus.NotInGame));
+            _playerService.Add(new PlayerInfo(5, "dan", Platform.PC, PlayerStatus.Spectating));
 
-            _eventBus.Publish(new PlayerJoinedEvent(4, "carol", Platform.PC, false));
+            _eventBus.Publish(new PlayerJoinedEvent(4, "carol", Platform.PC, PlayerStatus.NotInGame));
+            _eventBus.Publish(new PlayerJoinedEvent(5, "dan", Platform.PC, PlayerStatus.Spectating));
 
             _instancePool.Verify(pool => pool.Rent(It.IsAny<PlayerInfo>()), Times.Never);
         }
 
         [Test]
-        public void PlayerEnteredGame_RentsAnInstance()
+        public void PlayerStatusChangedToPlaying_RentsAnInstance()
         {
-            var player = new PlayerInfo(5, "dave", Platform.PC, true);
+            var player = new PlayerInfo(5, "dave", Platform.PC, PlayerStatus.Playing);
             _playerService.Add(player);
 
-            _eventBus.Publish(new PlayerEnteredGameEvent(player));
+            _eventBus.Publish(new PlayerStatusChangedEvent(player, PlayerStatus.NotInGame));
 
             _instancePool.Verify(pool => pool.Rent(It.Is<PlayerInfo>(p => p.Id == 5)), Times.Once);
         }
 
         [Test]
+        public void PlayerStatusChangedToSpectating_DoesNotRentAnInstance()
+        {
+            var player = new PlayerInfo(5, "dave", Platform.PC, PlayerStatus.Spectating);
+            _playerService.Add(player);
+
+            _eventBus.Publish(new PlayerStatusChangedEvent(player, PlayerStatus.Playing));
+
+            _instancePool.Verify(pool => pool.Rent(It.IsAny<PlayerInfo>()), Times.Never);
+        }
+
+        [Test]
         public void LocalPlayer_NeverGetsARemoteInstance()
         {
-            _eventBus.Publish(new PlayerEnteredGameEvent(_playerService.LocalPlayer));
+            _eventBus.Publish(new PlayerStatusChangedEvent(_playerService.LocalPlayer, PlayerStatus.NotInGame));
 
             _instancePool.Verify(pool => pool.Rent(It.IsAny<PlayerInfo>()), Times.Never);
         }
@@ -157,7 +172,7 @@ namespace GOILauncher.Multiplayer.Tests.Unity
         [Test]
         public void PlayerListUpdated_DoesNotDriveInstanceLifecycle()
         {
-            _playerService.Add(new PlayerInfo(2, "alice", Platform.PC, true));
+            _playerService.Add(new PlayerInfo(2, "alice", Platform.PC, PlayerStatus.Playing));
 
             _eventBus.Publish(new PlayerListUpdatedEvent());
 
@@ -218,8 +233,13 @@ namespace GOILauncher.Multiplayer.Tests.Unity
                 LocalPlayer = info;
             }
 
-            public void SetIsInGame(bool isInGame)
+            public void SetStatus(PlayerStatus status)
             {
+                if (LocalPlayer != null)
+                {
+                    LocalPlayer = LocalPlayer.WithStatus(status);
+                    _players[LocalPlayer.Id] = LocalPlayer;
+                }
             }
 
             public void Add(PlayerInfo info)

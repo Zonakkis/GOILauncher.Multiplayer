@@ -40,6 +40,7 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Api.V1
         string Platform,
         bool HasHandshaked,
         bool IsInGame,
+        string Status,
         int? RoomId,
         int? LatencyMs,
         TrafficDto Traffic,

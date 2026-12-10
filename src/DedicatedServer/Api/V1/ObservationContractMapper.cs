@@ -57,6 +57,7 @@ namespace GOILauncher.Multiplayer.DedicatedServer.Api.V1
                 connection.HasHandshaked ? connection.Platform.ToString() : null,
                 connection.HasHandshaked,
                 connection.IsInGame,
+                connection.HasHandshaked ? connection.Status.ToString() : null,
                 connection.RoomId >= 0 ? connection.RoomId : (int?)null,
                 connection.LatencyMilliseconds,
                 MapTraffic(connection.Statistics),

@@ -172,7 +172,7 @@ namespace GOILauncher.Multiplayer.Tests.Rooms
             a.Skin.TryGetSkin(2, SkinConstants.PotSlot, out skin, out bytes).Should().BeFalse();
             int states = 0, skins = 0;
             a.Events.Subscribe<PlayerStateReceivedEvent>(e => states++); a.Events.Subscribe<PlayerSkinReceivedEvent>(e => skins++);
-            a.Dispatcher.Receive(new S2CPlayerJoinedPacket { Scope = scope, PlayerId = 2, PlayerName = "late", IsInGame = true });
+            a.Dispatcher.Receive(new S2CPlayerJoinedPacket { Scope = scope, PlayerId = 2, PlayerName = "late", Status = PlayerStatus.Playing });
             a.Dispatcher.Receive(new S2CPlayerStatePacket { Scope = scope, PlayerId = 2, Sequence = 1000 });
             a.Dispatcher.Receive(new S2CSkinManifestPacket { Scope = scope, PlayerId = 2, State = state });
             a.Dispatcher.Receive(new S2CSkinDataPacket { Scope = scope, PlayerId = 2, Blob = SkinTestData.Blob(payload) });
@@ -247,7 +247,7 @@ namespace GOILauncher.Multiplayer.Tests.Rooms
         public void SceneChangeQueuedAfterRoomRequest_IsNotOverwrittenByEntrySnapshot()
         {
             var link = new RoomLink(); var a = link.Add(1);
-            a.Rooms.CreateRoom("new", null, 0); a.Players.SetIsInGame(false); link.Pump();
+            a.Rooms.CreateRoom("new", null, 0); a.Players.SetStatus(PlayerStatus.NotInGame); link.Pump();
             a.Players.LocalPlayer.IsInGame.Should().BeFalse();
             PlayerInfo player;
             link.Server.Players.TryGetPlayer(1, out player).Should().BeTrue();

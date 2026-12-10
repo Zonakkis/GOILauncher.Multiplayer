@@ -77,6 +77,7 @@ internal sealed class PlayerListPage
         _client.Disconnected += OnDisconnected;
         _client.PlayerListUpdated += OnRosterChanged;
         _client.CurrentRoomChanged += OnRosterChanged;
+        _client.SpectateStateChanged += OnRosterChanged;
 
         SyncRoster();
         Refresh();
@@ -91,6 +92,7 @@ internal sealed class PlayerListPage
         _client.Disconnected -= OnDisconnected;
         _client.PlayerListUpdated -= OnRosterChanged;
         _client.CurrentRoomChanged -= OnRosterChanged;
+        _client.SpectateStateChanged -= OnRosterChanged;
         _client = null;
 
         // 必须清掉上一轮的 PlayerView（它引用了上一轮容器的服务）。
@@ -130,11 +132,15 @@ internal sealed class PlayerListPage
         Computed<Color> nameColor = Signal.Combine(row.IsLocal, _theme, (local, t) =>
             local ? t.StatusSuccess : t.TextPrimary);
 
-        Computed<bool> showTeleport = row.IsLocal.Select(local => !local);
+        Computed<bool> showActions = row.IsLocal.Select(local => !local);
         Computed<Color> tpBg = Signal.Combine(row.CanTeleport, _theme, (canTp, t) =>
             canTp ? t.Primary : t.ButtonBg);
         Computed<Color> tpFg = Signal.Combine(row.CanTeleport, _theme, (canTp, t) =>
             canTp ? t.TextOnPrimary : t.TextSecondary);
+        Computed<Color> specBg = Signal.Combine(row.IsSpectatingTarget, row.CanSpectateAction, _theme,
+            (isTarget, canSpec, t) => isTarget ? t.Danger : (canSpec ? t.Confirm : t.ButtonBg));
+        Computed<Color> specFg = Signal.Combine(row.IsSpectatingTarget, row.CanSpectateAction, _theme,
+            (isTarget, canSpec, t) => (isTarget || canSpec) ? t.TextOnAction : t.TextSecondary);
 
         return Card(
             padding: Insets.LTRB(24f, 14f, 20f, 14f),
@@ -148,13 +154,25 @@ internal sealed class PlayerListPage
 
                 Stack(children:
                 [
-                    Button("传送", () => OnTeleportClicked(row.PlayerId))
-                        .Bg(tpBg)
-                        .TextColor(tpFg)
-                        .FontSize(24)
-                        .Radius(22f)
-                        .Enabled(row.CanTeleport)
-                        .Visible(showTeleport)
+                    Row(spacing: 10f, crossAlign: CrossAxisAlign.Center, children:
+                    [
+                        Button("传送", () => OnTeleportClicked(row.PlayerId))
+                            .Bg(tpBg)
+                            .TextColor(tpFg)
+                            .FontSize(23)
+                            .Radius(22f)
+                            .Enabled(row.CanTeleport)
+                            .Size(116f, 52f),
+
+                        Button(row.SpectateLabel, () => OnSpectateClicked(row.PlayerId))
+                            .Bg(specBg)
+                            .TextColor(specFg)
+                            .FontSize(23)
+                            .Radius(22f)
+                            .Enabled(row.CanSpectateAction)
+                            .Size(116f, 52f),
+                    ])
+                        .Visible(showActions)
                         .Fill(),
 
                     Card(
@@ -167,8 +185,9 @@ internal sealed class PlayerListPage
                         .Bg(t => t.ButtonBg)
                         .Radius(22f)
                         .Visible(row.IsLocal)
-                        .Fill(),
-                ]).Size(140f, 52f),
+                        .Size(116f, 52f)
+                        .AnchorAlign(TextAnchor.MiddleRight),
+                ]).Size(242f, 52f),
             ]))
             .Name("Player_" + row.PlayerId)
             .Height(90f);
@@ -269,14 +288,32 @@ internal sealed class PlayerListPage
             row.IsLocal.Value = p.IsLocal;
 
             string platform = p.Platform.ToReadableString();
-            string state = p.IsInGame ? "游戏中" : "主菜单";
+            string state = FormatPlayerStatus(p.Status);
             float? distance = p.Distance;
             string distText = distance.HasValue
                 ? $"  ·  距离 {distance.Value:F1}m"
                 : string.Empty;
 
             row.Meta.Value = $"{platform}  ·  {state}{distText}";
-            row.CanTeleport.Value = !p.IsLocal && distance.HasValue;
+            row.CanTeleport.Value = p.CanTeleport;
+
+            bool isTarget = p.IsSpectatingTarget;
+            row.IsSpectatingTarget.Value = isTarget;
+            row.CanSpectateAction.Value = isTarget || p.CanSpectate;
+            row.SpectateLabel.Value = isTarget ? "退出" : "旁观";
+        }
+    }
+
+    private static string FormatPlayerStatus(PlayerStatus status)
+    {
+        switch (status)
+        {
+            case PlayerStatus.Playing:
+                return "游戏中";
+            case PlayerStatus.Spectating:
+                return "旁观中";
+            default:
+                return "主菜单";
         }
     }
 
@@ -299,9 +336,9 @@ internal sealed class PlayerListPage
         if (_client == null || !_client.IsConnected)
             return;
 
-        if (!_client.TryGetPlayer(playerId, out PlayerView target) || !target.Distance.HasValue)
+        if (!_client.TryGetPlayer(playerId, out PlayerView target) || !target.CanTeleport)
         {
-            _showToast?.Invoke("该玩家当前不在可传送状态");
+            _showToast?.Invoke(_client.IsSpectating ? "旁观中无法传送" : "该玩家当前不在可传送状态");
             RefreshDynamicFields();
             return;
         }
@@ -309,6 +346,33 @@ internal sealed class PlayerListPage
         _client.TeleportTo(playerId);
         _closePanel?.Invoke();
         _showToast?.Invoke($"已传送到 {target.Name}");
+    }
+
+    private void OnSpectateClicked(int playerId)
+    {
+        if (_client == null || !_client.IsConnected)
+            return;
+
+        if (_client.IsSpectating && _client.SpectatingPlayerId == playerId)
+        {
+            _client.StopSpectating();
+            _showToast?.Invoke("已退出旁观");
+            RefreshDynamicFields();
+            return;
+        }
+
+        if (!_client.TryGetPlayer(playerId, out PlayerView target) || !target.CanSpectate)
+        {
+            _showToast?.Invoke("该玩家当前不可旁观");
+            RefreshDynamicFields();
+            return;
+        }
+
+        if (_client.StartSpectating(playerId))
+        {
+            _closePanel?.Invoke();
+            _showToast?.Invoke($"正在旁观 {target.Name}");
+        }
     }
 
     private void OnRosterChanged()
@@ -331,6 +395,9 @@ internal sealed class PlayerListPage
         public Signal<string> Name { get; } = Signal.Of(string.Empty);
         public Signal<string> Meta { get; } = Signal.Of(string.Empty);
         public Signal<bool> CanTeleport { get; } = Signal.Of(false);
+        public Signal<bool> IsSpectatingTarget { get; } = Signal.Of(false);
+        public Signal<bool> CanSpectateAction { get; } = Signal.Of(false);
+        public Signal<string> SpectateLabel { get; } = Signal.Of("旁观");
 
         public PlayerRowState(int playerId)
         {

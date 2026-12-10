@@ -578,6 +578,12 @@
   fill: color-mix(in srgb, var(--primary) 18%, transparent);
 }
 
+.state-spectating {
+  width: 14px;
+  height: 14px;
+  color: var(--warning);
+}
+
 .state-idle {
   width: 9px;
   height: 9px;

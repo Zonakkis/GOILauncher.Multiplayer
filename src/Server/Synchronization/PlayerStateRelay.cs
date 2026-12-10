@@ -21,7 +21,7 @@ namespace GOILauncher.Multiplayer.Server.Synchronization
         {
             PlayerInfo player;
             if (!_rooms.IsCurrentMembership(sender.Id, packet.MembershipId)
-                || !_players.TryGetPlayer(sender.Id, out player) || !player.IsInGame) return;
+                || !_players.TryGetPlayer(sender.Id, out player) || !player.IsPlaying) return;
             foreach (var peer in _rooms.Peers(sender.Id))
             {
                 if (!_players.TryGetPlayer(peer.PlayerId, out player) || !player.IsInGame) continue;

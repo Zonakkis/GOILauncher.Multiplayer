@@ -67,5 +67,19 @@ namespace GOILauncher.Multiplayer.Tests.Client
 
             received.Should().Be(2);
         }
+
+        [Test]
+        public void Send_WhileSpectating_DoesNotSendStatePackets()
+        {
+            var roster = TestClientRoster.Create();
+            var sync = new ClientPlayerStateSync(_networkClient, _dispatcher, _eventBus, roster);
+            ((IStartable)sync).Start();
+            roster.SetStatus(PlayerStatus.Spectating);
+            _networkClient.Sent.Clear();
+
+            sync.Send(default(PlayerState));
+
+            _networkClient.Sent.Should().BeEmpty();
+        }
     }
 }

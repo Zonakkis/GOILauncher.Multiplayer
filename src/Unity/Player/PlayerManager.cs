@@ -56,6 +56,12 @@ namespace GOILauncher.Multiplayer.Unity.Player
             return _players.TryGetValue(playerId, out player) ? player : null;
         }
 
+        public bool HasRemotePlayer(int playerId)
+        {
+            PlayerBase player;
+            return _players.TryGetValue(playerId, out player) && player is RemotePlayer;
+        }
+
         public IEnumerable<PlayerBase> Players
         {
             get { return _players.Values; }
@@ -72,8 +78,7 @@ namespace GOILauncher.Multiplayer.Unity.Player
             _subscriptions.Add(_eventBus.Subscribe<GameRestartedEvent>(OnGameRestartedEvent));
             _subscriptions.Add(_eventBus.Subscribe<GameQuitEvent>(OnGameQuitEvent));
             _subscriptions.Add(_eventBus.Subscribe<PlayerJoinedEvent>(OnPlayerJoinedEvent));
-            _subscriptions.Add(_eventBus.Subscribe<PlayerEnteredGameEvent>(OnPlayerEnteredGameEvent));
-            _subscriptions.Add(_eventBus.Subscribe<PlayerQuitGameEvent>(OnPlayerQuitGameEvent));
+            _subscriptions.Add(_eventBus.Subscribe<PlayerStatusChangedEvent>(OnPlayerStatusChangedEvent));
             _subscriptions.Add(_eventBus.Subscribe<PlayerLeftEvent>(OnPlayerLeftEvent));
             _subscriptions.Add(_eventBus.Subscribe<ServerDisconnectedEvent>(OnServerDisconnectedEvent));
         }
@@ -186,12 +191,7 @@ namespace GOILauncher.Multiplayer.Unity.Player
             }
         }
 
-        private void OnPlayerEnteredGameEvent(PlayerEnteredGameEvent e)
-        {
-            EnsureRemoteInstance(e.Player);
-        }
-
-        private void OnPlayerQuitGameEvent(PlayerQuitGameEvent e)
+        private void OnPlayerStatusChangedEvent(PlayerStatusChangedEvent e)
         {
             var info = e.Player;
             if (info == null)
@@ -199,9 +199,16 @@ namespace GOILauncher.Multiplayer.Unity.Player
                 return;
             }
 
+            if (info.IsPlaying)
+            {
+                EnsureRemoteInstance(info);
+                return;
+            }
+
             if (ReleaseRemoteInstance(info.Id))
             {
-                _logger.Info("Player {PlayerName} ({PlayerId}) quit the game.", info.Name, info.Id);
+                _logger.Info("Player {PlayerName} ({PlayerId}) status changed to {Status}, remote instance released.",
+                    info.Name, info.Id, info.Status);
             }
         }
 
@@ -237,7 +244,7 @@ namespace GOILauncher.Multiplayer.Unity.Player
         /// </summary>
         private void EnsureRemoteInstance(PlayerInfo info)
         {
-            if (info == null || info.Id == LocalPlayerId || !info.IsInGame || !_gameManager.IsInGame)
+            if (info == null || info.Id == LocalPlayerId || !info.IsPlaying || !_gameManager.IsInGame)
             {
                 return;
             }
@@ -323,7 +330,7 @@ namespace GOILauncher.Multiplayer.Unity.Player
             var name = _playerService.TryGetPlayer(localId, out self) && self != null
                 ? self.Name
                 : localPlayer.Name;
-            localPlayer.Init(new PlayerInfo(localId, name, Platform.PC, false));
+            localPlayer.Init(new PlayerInfo(localId, name, Platform.PC, PlayerStatus.Playing));
             _localPlayer = localPlayer;
             _players[localId] = localPlayer;
         }

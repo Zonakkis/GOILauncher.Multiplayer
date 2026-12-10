@@ -67,7 +67,7 @@ namespace GOILauncher.Multiplayer.Server.Synchronization
         {
             PlayerInfo player;
             if (_disposed || !_players.TryGetPlayer(sender.Id, out player)
-                || player == null || !player.IsInGame
+                || player == null || !player.IsPlaying
                 || !_rooms.IsCurrentMembership(sender.Id, packet.MembershipId)) return;
             if (!packet.State.IsValid)
             {
@@ -111,7 +111,7 @@ namespace GOILauncher.Multiplayer.Server.Synchronization
 
         private void OnStatusChanged(PlayerStatusChangedEvent e)
         {
-            if (!e.Player.IsInGame) _openings.Remove(e.Player.Id);
+            if (!e.Player.IsPlaying) _openings.Remove(e.Player.Id);
         }
 
         public void Dispose()

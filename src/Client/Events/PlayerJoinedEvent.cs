@@ -7,13 +7,13 @@ namespace GOILauncher.Multiplayer.Client.Events
         public int PlayerId { get; }
         public string PlayerName { get; }
         public Platform Platform { get; }
-        public bool IsInGame { get; }
-        public PlayerJoinedEvent(int playerId, string playerName, Platform platform, bool isInGame)
+        public PlayerStatus Status { get; }
+        public PlayerJoinedEvent(int playerId, string playerName, Platform platform, PlayerStatus status)
         {
             PlayerId = playerId;
             PlayerName = playerName;
             Platform = platform;
-            IsInGame = isInGame;
+            Status = status;
         }
     }
 }

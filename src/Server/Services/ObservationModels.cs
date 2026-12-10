@@ -37,7 +37,8 @@ namespace GOILauncher.Multiplayer.Server.Services
         public int PlayerId { get; }
         public string Name { get; }
         public Platform Platform { get; }
-        public bool IsInGame { get; }
+        public PlayerStatus Status { get; }
+        public bool IsInGame { get { return Status.IsInGame(); } }
         /// <summary>当前房间 Id；-1 表示尚未入房（握手中/房间表查不到）。</summary>
         public int RoomId { get; }
         /// <summary>Null until LiteNetLib reports a first latency sample.</summary>
@@ -46,11 +47,11 @@ namespace GOILauncher.Multiplayer.Server.Services
         public int NetworkErrorCount { get; }
         public bool HasHandshaked { get; }
 
-        public ConnectionObservation(int playerId, string name, Platform platform, bool isInGame,
+        public ConnectionObservation(int playerId, string name, Platform platform, PlayerStatus status,
             int roomId, int? latencyMilliseconds, TrafficObservation statistics,
             int networkErrorCount, bool hasHandshaked)
         {
-            PlayerId = playerId; Name = name; Platform = platform; IsInGame = isInGame;
+            PlayerId = playerId; Name = name; Platform = platform; Status = status;
             RoomId = roomId; LatencyMilliseconds = latencyMilliseconds;
             Statistics = statistics; NetworkErrorCount = networkErrorCount; HasHandshaked = hasHandshaked;
         }

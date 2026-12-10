@@ -28,6 +28,7 @@ public class Plugin : BaseUnityPlugin
     private MultiplayerOverlay _multiplayerOverlay;
     private ChatHudOverlay _chatHudOverlay;
     private PlayerListOverlay _playerListOverlay;
+    private SpectatorHudOverlay _spectatorHudOverlay;
 
     private Rigidbody2D _blockedCursorBody;
     private bool _cursorUnlockedByUi;
@@ -51,6 +52,7 @@ public class Plugin : BaseUnityPlugin
         _multiplayerOverlay = new MultiplayerOverlay(_settings, _theme);
         _chatHudOverlay = new ChatHudOverlay(_theme, () => _multiplayerOverlay != null && _multiplayerOverlay.BlocksGameplayShortcuts);
         _playerListOverlay = new PlayerListOverlay(_theme);
+        _spectatorHudOverlay = new SpectatorHudOverlay(_theme);
 
         _multiplayerOverlay.LoadToggled += OnLoadToggled;
         _multiplayerOverlay.HideServerPageToggled += OnHideServerPageToggled;
@@ -115,6 +117,7 @@ public class Plugin : BaseUnityPlugin
         _multiplayerOverlay.Bind(client, server);
         _chatHudOverlay.Bind(client);
         _playerListOverlay.Bind(client);
+        _spectatorHudOverlay.Bind(client);
         ApplyMultiplayerUiState(true);
     }
 
@@ -126,6 +129,7 @@ public class Plugin : BaseUnityPlugin
         _multiplayerOverlay.Unbind();
         _chatHudOverlay.Unbind();
         _playerListOverlay.Unbind();
+        _spectatorHudOverlay.Unbind();
         ApplyMultiplayerUiState(false);
 
         _core.Dispose();
@@ -181,7 +185,35 @@ public class Plugin : BaseUnityPlugin
             ApplyCursorState();
         }
 
+        HandleSpectatorShortcuts();
+
         ApplyCursorState();
+    }
+
+    private void HandleSpectatorShortcuts()
+    {
+        IMultiplayerClient client = _core?.MultiplayerClient;
+        if (client == null || !client.IsSpectating)
+            return;
+
+        if (_chatHudOverlay.IsActiveMode)
+            return;
+
+        if (Input.GetKeyDown(KeyCode.Escape))
+        {
+            client.StopSpectating();
+            _escapeConsumedFrame = Time.frameCount;
+            return;
+        }
+
+        if (Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.A))
+        {
+            client.SwitchSpectateTarget(-1);
+        }
+        else if (Input.GetKeyDown(KeyCode.RightArrow) || Input.GetKeyDown(KeyCode.D))
+        {
+            client.SwitchSpectateTarget(1);
+        }
     }
 
     private void LateUpdate()
@@ -220,6 +252,7 @@ public class Plugin : BaseUnityPlugin
         _multiplayerOverlay?.Dispose();
         _chatHudOverlay?.Dispose();
         _playerListOverlay?.Dispose();
+        _spectatorHudOverlay?.Dispose();
 
         _harmony?.UnpatchSelf();
         _harmony = null;

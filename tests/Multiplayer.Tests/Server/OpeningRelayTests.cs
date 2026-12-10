@@ -285,7 +285,7 @@ namespace GOILauncher.Multiplayer.Tests.Server
 
             PlayerInfo sender;
             _players.TryGetPlayer(SenderId, out sender);
-            _events.Publish(new PlayerStatusChangedEvent(sender));
+            _events.Publish(new PlayerStatusChangedEvent(sender, PlayerStatus.NotInGame));
 
             _now = 102.0;
             AddPlayer(OtherId, false);
@@ -448,10 +448,30 @@ namespace GOILauncher.Multiplayer.Tests.Server
             Announce(server, 1, 8f);
             Announce(server, 2, 10f);
 
-            server.Dispatcher.Receive(new C2SIsInGameUpdatePacket(false), 1);
-            server.Dispatcher.Receive(new C2SIsInGameUpdatePacket(true), 1);
+            server.Dispatcher.Receive(new C2SPlayerStatusUpdatePacket(PlayerStatus.NotInGame), 1);
+            server.Dispatcher.Receive(new C2SPlayerStatusUpdatePacket(PlayerStatus.Playing), 1);
 
             server.Network.Sent.Clear();
+            _now = 102.0;
+            server.Add(3, false);
+            OpeningPackets(server.Network).Should().ContainSingle();
+            AssertOpening(server.Network, 3, 2, 8f, server.Member(3).Id, server.Member(2).Id);
+        }
+
+        [Test]
+        public void Spectating_ClearsOnlyThatSourcesCache_AndRejectsNewOpeningAnnouncements()
+        {
+            var server = CreateRoomServer();
+            server.Add(1);
+            server.Add(2);
+            Announce(server, 1, 8f);
+            Announce(server, 2, 10f);
+
+            server.Dispatcher.Receive(new C2SPlayerStatusUpdatePacket(PlayerStatus.Spectating), 1);
+            server.Network.Sent.Clear();
+            Announce(server, 1, 6f);
+            OpeningPackets(server.Network).Should().BeEmpty();
+
             _now = 102.0;
             server.Add(3, false);
             OpeningPackets(server.Network).Should().ContainSingle();
@@ -514,9 +534,9 @@ namespace GOILauncher.Multiplayer.Tests.Server
             using (var container = builder.Build())
             {
                 dispatcher.Receive(new C2SClientHandShakePacket
-                    { PlayerName = "source", Platform = Platform.PC, IsInGame = true }, 1);
+                    { PlayerName = "source", Platform = Platform.PC, Status = PlayerStatus.Playing }, 1);
                 dispatcher.Receive(new C2SClientHandShakePacket
-                    { PlayerName = "recipient", Platform = Platform.PC, IsInGame = false }, 2);
+                    { PlayerName = "recipient", Platform = Platform.PC, Status = PlayerStatus.NotInGame }, 2);
                 RoomMembership source, recipient;
                 var rooms = container.Resolve<IRoomService>();
                 rooms.TryGetMembership(1, out source).Should().BeTrue();
@@ -602,7 +622,7 @@ namespace GOILauncher.Multiplayer.Tests.Server
 
             public void AddPlayer(int id, bool isInGame)
             {
-                _players[id] = new PlayerInfo(id, "p" + id, Platform.PC, isInGame);
+                _players[id] = new PlayerInfo(id, "p" + id, Platform.PC, isInGame ? PlayerStatus.Playing : PlayerStatus.NotInGame);
             }
 
             public void RemovePlayer(int id)

@@ -72,6 +72,7 @@ export interface ConnectionRowView {
   displayName: string;
   hasHandshaked: boolean;
   isInGame: boolean;
+  status: string | null;
   platformLabel: string;
   latencyMs: number | null;
   latency: LatencyLevel;
@@ -288,6 +289,7 @@ function connectionRow(connection: ConnectionDto): ConnectionRowView {
       : "（握手中）",
     hasHandshaked: connection.hasHandshaked,
     isInGame: connection.isInGame,
+    status: connection.status,
     platformLabel: connection.hasHandshaked ? platformLabel(connection.platform) : "",
     latencyMs: connection.latencyMs,
     latency: classifyLatency(connection.latencyMs),

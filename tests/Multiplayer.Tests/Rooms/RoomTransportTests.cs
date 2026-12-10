@@ -71,8 +71,8 @@ namespace GOILauncher.Multiplayer.Tests.Rooms
                 {
                     var server = host.Resolve<INetworkServer>(); server.Start(0);
                     var first = host.Resolve<C.IClientService>(); var second = guest.Resolve<C.IClientService>();
-                    host.Resolve<C.IPlayerService>().SetLocalPlayerInfo(new PlayerInfo(0, "host", Platform.PC, true));
-                    guest.Resolve<C.IPlayerService>().SetLocalPlayerInfo(new PlayerInfo(0, "guest", Platform.PC, true));
+                    host.Resolve<C.IPlayerService>().SetLocalPlayerInfo(new PlayerInfo(0, "host", Platform.PC, PlayerStatus.Playing));
+                    guest.Resolve<C.IPlayerService>().SetLocalPlayerInfo(new PlayerInfo(0, "guest", Platform.PC, PlayerStatus.Playing));
                     var ownRooms = host.Resolve<C.IRoomService>(); var guestRooms = guest.Resolve<C.IRoomService>();
                     Action poll = () => { server.Poll(); first.Poll(); second.Poll(); };
                     first.Connect("127.0.0.1", socket.LocalPort); second.Connect("127.0.0.1", socket.LocalPort);

@@ -36,6 +36,7 @@ export interface ConnectionDto {
   platform: string | null;
   hasHandshaked: boolean;
   isInGame: boolean;
+  status: string | null;
   roomId: number | null;
   latencyMs: number | null;
   traffic: TrafficDto | null;

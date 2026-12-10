@@ -42,9 +42,9 @@ function snapshot(): ObservationSnapshotDto {
       { id: 2, name: "room-a", isLobby: false, hasPassword: true, playerCount: 0, maxPlayers: 0, ownerPlayerId: null, ownerName: null },
     ],
     connections: [
-      { playerId: 2, name: "b", platform: "PC", hasHandshaked: true, isInGame: true, roomId: 3, latencyMs: 301, traffic: { packetsSent: 100, packetsReceived: 98, bytesSent: 1, bytesReceived: 1, packetLoss: 2, packetLossPercent: 2 }, networkErrorCount: 1 },
-      { playerId: 1, name: "a", platform: "Android", hasHandshaked: true, isInGame: false, roomId: 0, latencyMs: 20, traffic: null, networkErrorCount: 0 },
-      { playerId: 3, name: null, platform: null, hasHandshaked: false, isInGame: false, roomId: null, latencyMs: null, traffic: null, networkErrorCount: 0 },
+      { playerId: 2, name: "b", platform: "PC", hasHandshaked: true, isInGame: true, status: "Playing", roomId: 3, latencyMs: 301, traffic: { packetsSent: 100, packetsReceived: 98, bytesSent: 1, bytesReceived: 1, packetLoss: 2, packetLossPercent: 2 }, networkErrorCount: 1 },
+      { playerId: 1, name: "a", platform: "Android", hasHandshaked: true, isInGame: false, status: "NotInGame", roomId: 0, latencyMs: 20, traffic: null, networkErrorCount: 0 },
+      { playerId: 3, name: null, platform: null, hasHandshaked: false, isInGame: false, status: null, roomId: null, latencyMs: null, traffic: null, networkErrorCount: 0 },
     ],
   };
 }

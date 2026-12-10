@@ -199,7 +199,7 @@ namespace GOILauncher.Multiplayer.Server.Services
                 _network.Send(peer.PlayerId, new S2CPlayerJoinedPacket
                 {
                     Scope = peer.Scope, PlayerId = playerId,
-                    PlayerName = player.Name, Platform = player.Platform, IsInGame = player.IsInGame
+                    PlayerName = player.Name, Platform = player.Platform, Status = player.Status
                 }, DeliveryMethod.ReliableOrdered);
             PublishDirectory();
             _events.Publish(new PlayerRoomEnteredEvent(playerId));
@@ -226,8 +226,8 @@ namespace GOILauncher.Multiplayer.Server.Services
         private void OnStatusChanged(PlayerStatusChangedEvent e)
         {
             foreach (var peer in Peers(e.Player.Id))
-                _network.Send(peer.PlayerId, new S2CIsInGameUpdatePacket
-                { Scope = peer.Scope, PlayerId = e.Player.Id, IsInGame = e.Player.IsInGame }, DeliveryMethod.ReliableOrdered);
+                _network.Send(peer.PlayerId, new S2CPlayerStatusUpdatePacket
+                { Scope = peer.Scope, PlayerId = e.Player.Id, Status = e.Player.Status }, DeliveryMethod.ReliableOrdered);
         }
         private void SendDirectory(int playerId)
         { _network.Send(playerId, new S2CRoomListPacket { Rooms = Rooms.ToList() }, DeliveryMethod.ReliableOrdered); }

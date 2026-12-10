@@ -161,7 +161,7 @@ namespace GOILauncher.Multiplayer.Server.Services
                     id,
                     player != null ? player.Name : null,
                     player != null ? player.Platform : default(Platform),
-                    player != null && player.IsInGame,
+                    player != null ? player.Status : PlayerStatus.NotInGame,
                     roomId,
                     state != null ? state.LatencyMilliseconds : (int?)null,
                     stats,

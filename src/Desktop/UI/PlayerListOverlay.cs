@@ -26,7 +26,7 @@ internal sealed class PlayerListOverlay : IDisposable
     private const float PlatformColumnWidth = 84f;
     private const float StatusColumnWidth = 92f;
     private const float DistanceColumnWidth = 78f;
-    private const float ActionColumnWidth = 74f;
+    private const float ActionColumnWidth = 148f;
 
     private readonly ISignal<UiTheme> _theme;
     private readonly Signal<string> _currentRoomText = Signal.Of("当前房间：未加入");
@@ -45,6 +45,7 @@ internal sealed class PlayerListOverlay : IDisposable
 
     /// <summary>纯视图层向上发出的传送请求，由本类 Bind 接到 <see cref="IMultiplayerClient.TeleportTo"/>。</summary>
     private event Action<int> TeleportRequested;
+    private event Action<int> SpectateToggleRequested;
 
     public PlayerListOverlay(ISignal<UiTheme> theme)
     {
@@ -80,7 +81,9 @@ internal sealed class PlayerListOverlay : IDisposable
         _client = client;
         _client.PlayerListUpdated += OnPlayerListUpdated;
         _client.CurrentRoomChanged += OnCurrentRoomChanged;
+        _client.SpectateStateChanged += OnPlayerListUpdated;
         TeleportRequested += _client.TeleportTo;
+        SpectateToggleRequested += OnSpectateToggleRequested;
     }
 
     public void Unbind()
@@ -90,7 +93,9 @@ internal sealed class PlayerListOverlay : IDisposable
 
         _client.PlayerListUpdated -= OnPlayerListUpdated;
         _client.CurrentRoomChanged -= OnCurrentRoomChanged;
+        _client.SpectateStateChanged -= OnPlayerListUpdated;
         TeleportRequested -= _client.TeleportTo;
+        SpectateToggleRequested -= OnSpectateToggleRequested;
         _client = null;
         RefreshPlayers();
     }
@@ -170,7 +175,7 @@ internal sealed class PlayerListOverlay : IDisposable
                         ForEach(_rowList, BuildPlayerRow, spacing: 4f),
                     ]).Flex(1),
 
-                    Label("按住 Space 可解锁鼠标点击传送")
+                    Label("按住 Space 可解锁鼠标点击传送或旁观")
                         .Small()
                         .Muted()
                         .Align(TextAnchor.MiddleRight),
@@ -180,7 +185,7 @@ internal sealed class PlayerListOverlay : IDisposable
                 .Radius(t => CornerRadius.All(t.RadiusCard))
                 .Border(1f)
                 .RaycastTarget(true)
-                .AnchorAlign(TextAnchor.MiddleCenter, size: new Vector2(620f, 400f)),
+                .AnchorAlign(TextAnchor.MiddleCenter, size: new Vector2(700f, 400f)),
         ]).Fill();
     }
 
@@ -195,14 +200,25 @@ internal sealed class PlayerListOverlay : IDisposable
             Label(row.Platform).Small().Secondary().Align(TextAnchor.MiddleCenter).Width(PlatformColumnWidth),
             Label(row.Status).Small().Secondary().Align(TextAnchor.MiddleCenter).Width(StatusColumnWidth),
             Label(row.Distance).Small().Secondary().Align(TextAnchor.MiddleCenter).Width(DistanceColumnWidth),
-            Stack(children:
+            Row(spacing: 6f, crossAlign: CrossAxisAlign.Center, children:
             [
-                Button("传送", () => TeleportRequested?.Invoke(row.PlayerId))
-                    .Primary()
-                    .FontSize(t => t.FontSmall)
-                    .Visible(row.CanTeleport)
-                    .Height(28f)
-                    .Fill(),
+                Stack(children:
+                [
+                    Button("传送", () => TeleportRequested?.Invoke(row.PlayerId))
+                        .Primary()
+                        .FontSize(t => t.FontSmall)
+                        .Visible(row.CanTeleport)
+                        .Height(28f)
+                        .Fill(),
+                ]).Size(70f, 28f),
+                Stack(children:
+                [
+                    Button(row.SpectateButtonText, () => SpectateToggleRequested?.Invoke(row.PlayerId))
+                        .FontSize(t => t.FontSmall)
+                        .Visible(row.ShowSpectateAction)
+                        .Height(28f)
+                        .Fill(),
+                ]).Size(70f, 28f),
             ]).Size(ActionColumnWidth, 28f),
         ]).Height(34f);
     }
@@ -247,8 +263,8 @@ internal sealed class PlayerListOverlay : IDisposable
             row.IsLocal.Value = view.IsLocal;
             row.Name.Value = FormatPlayerName(view);
             row.Platform.Value = view.Platform.ToString();
-            row.Status.Value = view.IsInGame ? "游戏中" : "未在游戏中";
-            row.CanTeleport.Value = view.Distance.HasValue;
+            row.Status.Value = FormatPlayerStatus(view.Status);
+            UpdateActionSignals(row, view);
 
             if (!structureChanged && (i >= _rowList.Count || _rowList[i].PlayerId != view.Id))
                 structureChanged = true;
@@ -288,8 +304,9 @@ internal sealed class PlayerListOverlay : IDisposable
     {
         foreach (PlayerRowState row in _rowsById.Values)
         {
-            float? distance = row.View.Distance;
-            row.CanTeleport.Value = distance.HasValue;
+            PlayerView view = row.View;
+            float? distance = view.Distance;
+            UpdateActionSignals(row, view);
 
             if (!distance.HasValue)
             {
@@ -308,6 +325,41 @@ internal sealed class PlayerListOverlay : IDisposable
             row.Distance.Value = meters.ToString("0.0") + "m";
             row.LastDistance = meters;
             row.HasDistance = true;
+        }
+    }
+
+    private void OnSpectateToggleRequested(int playerId)
+    {
+        if (_client == null)
+            return;
+
+        if (_client.IsSpectating && _client.SpectatingPlayerId == playerId)
+        {
+            _client.StopSpectating();
+            return;
+        }
+
+        _client.StartSpectating(playerId);
+    }
+
+    private static void UpdateActionSignals(PlayerRowState row, PlayerView view)
+    {
+        row.CanTeleport.Value = view.CanTeleport;
+        bool isTarget = view.IsSpectatingTarget;
+        row.ShowSpectateAction.Value = isTarget || view.CanSpectate;
+        row.SpectateButtonText.Value = isTarget ? "退出" : "旁观";
+    }
+
+    private static string FormatPlayerStatus(PlayerStatus status)
+    {
+        switch (status)
+        {
+            case PlayerStatus.Playing:
+                return "游戏中";
+            case PlayerStatus.Spectating:
+                return "旁观中";
+            default:
+                return "未在游戏中";
         }
     }
 
@@ -339,6 +391,8 @@ internal sealed class PlayerListOverlay : IDisposable
         public Signal<string> Status { get; } = Signal.Of(string.Empty);
         public Signal<string> Distance { get; } = Signal.Of(NoDistanceText);
         public Signal<bool> CanTeleport { get; } = Signal.Of(false);
+        public Signal<bool> ShowSpectateAction { get; } = Signal.Of(false);
+        public Signal<string> SpectateButtonText { get; } = Signal.Of("旁观");
         public bool HasDistance { get; set; }
         public float LastDistance { get; set; }
 

@@ -15,8 +15,8 @@ Mian LateUpdate (60 Hz)
   -> LocalPlayer 采集 PlayerState
   -> ClientPlayerStateSync 递增并附加客户端 uint Sequence
   -> C2SPlayerStatePacket (Unreliable，含当前 MembershipId)
-  -> Server PlayerStateRelay 校验 PacketSender、当前成员代次与 IsInGame，写入 sender.Id
-  -> S2CPlayerStatePacket (Unreliable，含 RoomPacketScope) 转发给同房其他 IsInGame 成员
+  -> Server PlayerStateRelay 校验 PacketSender、当前成员代次与发送者为 Playing，写入 sender.Id
+  -> S2CPlayerStatePacket (Unreliable，含 RoomPacketScope) 转发给同房其他 IsInGame（Playing / Spectating）成员
   -> 客户端先校验当前房间双方成员代次，再按 PlayerId 丢弃过期 Sequence
   -> PlayerStateReceivedEvent
   -> RemotePlayer 首次直接定位，后续在约 1 个 60 Hz 周期内插值
@@ -88,7 +88,8 @@ GameStartedEvent / GameRestartedEvent 后一帧
 ## 玩家名单归属
 
 - 客户端名单归 `Client/Services/IPlayerService`，服务端名单归 `Server/Services/IPlayerService`，均只对外暴露只读枚举与 `TryGetPlayer`。
-- `PlayerManager` 仅维护 Unity 实例映射，身份、名称与 `IsInGame` 现读 `IPlayerService`；`PlayerInfo` 仅含双端共享协议字段，客户端派生显示值归 `PlayerView`。
+- 玩家状态采用三态枚举 `PlayerStatus`（`NotInGame` / `Playing` / `Spectating`），通过 `C2SPlayerStatusUpdatePacket` / `S2CPlayerStatusUpdatePacket` 同步；仅 `Playing` 玩家产生姿态/出罐并拥有远端实例，`Playing` 与 `Spectating` 均接收同房姿态包。旁观目标 ID 仅客户端本地维护，不上报服务端。
+- `PlayerManager` 仅维护 Unity 实例映射，身份、名称与 `Status` 现读 `IPlayerService`；`PlayerInfo` 仅含双端共享协议字段，客户端派生显示值归 `PlayerView`。
 - `PlayerService` 总是先更新内部状态再发事件，订阅者不依赖注册顺序：
   - `LocalPlayerReadyEvent`：本地身份确立（区别于传输层 `ServerHandshakeEvent`）；
   - `RoomMembershipChangedEvent`：真实入房/换房且当前房间与完整名单已安装后触发，各模块先清旧房资源；

@@ -89,41 +89,53 @@ namespace GOILauncher.Multiplayer.Tests.Server
         }
 
         [Test]
-        public void IsInGameUpdate_UsesSenderIdAndFansOutToOthers()
+        public void StatusUpdate_UsesSenderIdAndFansOutToOthers()
         {
-            Handshake(1, "alice", false);
-            Handshake(2, "bob", false);
+            Handshake(1, "alice", PlayerStatus.NotInGame);
+            Handshake(2, "bob", PlayerStatus.NotInGame);
             _networkServer.Sent.Clear();
 
-            _dispatcher.Receive(new C2SIsInGameUpdatePacket(true), 2);
+            _dispatcher.Receive(new C2SPlayerStatusUpdatePacket(PlayerStatus.Spectating), 2);
 
             PlayerInfo player;
             _playerService.TryGetPlayer(2, out player).Should().BeTrue();
-            player.IsInGame.Should().BeTrue();
-            var update = _networkServer.Sent.Single(s => s.Packet is S2CIsInGameUpdatePacket);
+            player.Status.Should().Be(PlayerStatus.Spectating);
+            var update = _networkServer.Sent.Single(s => s.Packet is S2CPlayerStatusUpdatePacket);
             update.ClientId.Should().Be(1);
-            var payload = (S2CIsInGameUpdatePacket)update.Packet;
+            var payload = (S2CPlayerStatusUpdatePacket)update.Packet;
             payload.PlayerId.Should().Be(2);
-            payload.IsInGame.Should().BeTrue();
+            payload.Status.Should().Be(PlayerStatus.Spectating);
             update.Method.Should().Be(DeliveryMethod.ReliableOrdered);
         }
 
         [Test]
-        public void IsInGameUpdate_FromUnknownSender_IsIgnored()
+        public void StatusUpdate_WithInvalidStatusOrUnknownSender_IsIgnored()
         {
-            _dispatcher.Receive(new C2SIsInGameUpdatePacket(true), 9);
+            Handshake(1, "alice", PlayerStatus.Playing);
+            _networkServer.Sent.Clear();
+
+            _dispatcher.Receive(new C2SPlayerStatusUpdatePacket((PlayerStatus)99), 1);
+            _dispatcher.Receive(new C2SPlayerStatusUpdatePacket(PlayerStatus.Playing), 9);
 
             _networkServer.Sent.Should().BeEmpty();
+            PlayerInfo alice;
+            _playerService.TryGetPlayer(1, out alice).Should().BeTrue();
+            alice.Status.Should().Be(PlayerStatus.Playing);
         }
 
         private void Handshake(int senderId, string name, bool isInGame)
+        {
+            Handshake(senderId, name, isInGame ? PlayerStatus.Playing : PlayerStatus.NotInGame);
+        }
+
+        private void Handshake(int senderId, string name, PlayerStatus status)
         {
             _dispatcher.Receive(
                 new C2SClientHandShakePacket
                 {
                     PlayerName = name,
                     Platform = Platform.PC,
-                    IsInGame = isInGame
+                    Status = status
                 },
                 senderId);
         }

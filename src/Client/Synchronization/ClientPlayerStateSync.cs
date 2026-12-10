@@ -48,7 +48,8 @@ namespace GOILauncher.Multiplayer.Client.Synchronization
 
         public void Send(PlayerState state)
         {
-            if (!_networkClient.IsConnected || _players.LocalMembershipId == 0)
+            if (!_networkClient.IsConnected || _players.LocalMembershipId == 0
+                || _players.LocalPlayer == null || !_players.LocalPlayer.IsPlaying)
             {
                 return;
             }

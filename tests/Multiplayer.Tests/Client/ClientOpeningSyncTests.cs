@@ -394,7 +394,7 @@ namespace GOILauncher.Multiplayer.Tests.Client
             // The remote is known, but this client has not received its own membership yet.
             _players.ReplaceRoomRoster(new[]
             {
-                new RoomMemberInfo(new PlayerInfo(RemoteId, "remote", Platform.PC, true), 5)
+                new RoomMemberInfo(new PlayerInfo(RemoteId, "remote", Platform.PC, PlayerStatus.Playing), 5)
             });
 
             ReceiveOpening(RemoteId, 8f, new RoomPacketScope(0, 5));
@@ -434,7 +434,7 @@ namespace GOILauncher.Multiplayer.Tests.Client
         [Test]
         public void Receive_WhileLocalPlayerIsOutsideGame_StillCachesAnInGameRemote()
         {
-            _players.SetLocalPlayerInfo(_players.LocalPlayer.WithIsInGame(false));
+            _players.SetLocalPlayerInfo(_players.LocalPlayer.WithStatus(PlayerStatus.NotInGame));
             ReplaceMemberships(2, 5);
 
             ReceiveOpening(RemoteId, 8f);
@@ -568,8 +568,8 @@ namespace GOILauncher.Multiplayer.Tests.Client
             ReplaceMemberships(2, 5, remoteInGame: false);
             _nowSeconds = 1002.0;
 
-            _eventBus.Publish(new PlayerQuitGameEvent(
-                new PlayerInfo(RemoteId, "remote", Platform.PC, false)));
+            _eventBus.Publish(new PlayerStatusChangedEvent(
+                new PlayerInfo(RemoteId, "remote", Platform.PC, PlayerStatus.NotInGame), PlayerStatus.Playing));
 
             OpeningState state;
             _sync.TryGetOpening(RemoteId, out state).Should().BeFalse();
@@ -588,8 +588,8 @@ namespace GOILauncher.Multiplayer.Tests.Client
         {
             ReceiveOpening(RemoteId, 8f);
             ReplaceMemberships(2, 5, remoteInGame: false);
-            _eventBus.Publish(new PlayerQuitGameEvent(
-                new PlayerInfo(RemoteId, "remote", Platform.PC, false)));
+            _eventBus.Publish(new PlayerStatusChangedEvent(
+                new PlayerInfo(RemoteId, "remote", Platform.PC, PlayerStatus.NotInGame), PlayerStatus.Playing));
             ReplaceMemberships(2, 5);
             _received.Clear();
             _nowSeconds = 1003.0;
@@ -621,7 +621,7 @@ namespace GOILauncher.Multiplayer.Tests.Client
             _nowSeconds = 1007.0;
             _networkClient.IsConnected = true;
             // Reconnecting can assign a new player ID as well as a new membership.
-            _players.SetLocalPlayerInfo(new PlayerInfo(12, "me", Platform.PC, true));
+            _players.SetLocalPlayerInfo(new PlayerInfo(12, "me", Platform.PC, PlayerStatus.Playing));
             ReplaceMemberships(42, 43);
             _eventBus.Publish(new RoomMembershipChangedEvent());
             AssertSingleUpload(42, 13f);
@@ -748,8 +748,8 @@ namespace GOILauncher.Multiplayer.Tests.Client
             _players.ReplaceRoomRoster(new[]
             {
                 new RoomMemberInfo(_players.LocalPlayer, localMembership),
-                new RoomMemberInfo(new PlayerInfo(RemoteId, "remote", Platform.PC, remoteInGame), remoteMembership),
-                new RoomMemberInfo(new PlayerInfo(OtherRemoteId, "other", Platform.PC, true), 10)
+                new RoomMemberInfo(new PlayerInfo(RemoteId, "remote", Platform.PC, remoteInGame ? PlayerStatus.Playing : PlayerStatus.NotInGame), remoteMembership),
+                new RoomMemberInfo(new PlayerInfo(OtherRemoteId, "other", Platform.PC, PlayerStatus.Playing), 10)
             });
         }
 
@@ -790,7 +790,7 @@ namespace GOILauncher.Multiplayer.Tests.Client
                 var received = new List<PlayerOpeningReceivedEvent>();
                 events.Subscribe<PlayerOpeningReceivedEvent>(e => received.Add(e));
 
-                players.SetLocalPlayerInfo(new PlayerInfo(0, "me", Platform.PC, true));
+                players.SetLocalPlayerInfo(new PlayerInfo(0, "me", Platform.PC, PlayerStatus.Playing));
                 _networkClient.IsConnected = true;
                 events.Publish(new ServerHandshakeEvent(11));
                 _dispatcher.Receive(RoomSnapshot(11, 101, 202));
@@ -835,7 +835,7 @@ namespace GOILauncher.Multiplayer.Tests.Client
 
                 _nowSeconds = 1002.0;
                 // MultiplayerClient.Connect restores this scene fact before the handshake.
-                players.SetLocalPlayerInfo(new PlayerInfo(0, "me", Platform.PC, true));
+                players.SetLocalPlayerInfo(new PlayerInfo(0, "me", Platform.PC, PlayerStatus.Playing));
                 _networkClient.IsConnected = true;
                 events.Publish(new ServerHandshakeEvent(11));
 
@@ -876,7 +876,7 @@ namespace GOILauncher.Multiplayer.Tests.Client
                 _networkClient.Sent.Should().BeEmpty();
 
                 _nowSeconds = 1007.0;
-                players.SetLocalPlayerInfo(new PlayerInfo(0, "me", Platform.PC, true));
+                players.SetLocalPlayerInfo(new PlayerInfo(0, "me", Platform.PC, PlayerStatus.Playing));
                 _networkClient.IsConnected = true;
                 events.Publish(new ServerHandshakeEvent(27));
 
@@ -935,8 +935,8 @@ namespace GOILauncher.Multiplayer.Tests.Client
                 Room = new RoomInfo(7, "opening room", false, 8, 2, localPlayerId),
                 Members = new List<RoomMemberInfo>
                 {
-                    new RoomMemberInfo(new PlayerInfo(localPlayerId, "me", Platform.PC, true), localMembership),
-                    new RoomMemberInfo(new PlayerInfo(4, "remote", Platform.PC, true), remoteMembership)
+                    new RoomMemberInfo(new PlayerInfo(localPlayerId, "me", Platform.PC, PlayerStatus.Playing), localMembership),
+                    new RoomMemberInfo(new PlayerInfo(4, "remote", Platform.PC, PlayerStatus.Playing), remoteMembership)
                 }
             };
         }
@@ -959,7 +959,7 @@ namespace GOILauncher.Multiplayer.Tests.Client
             var handshake = (C2SClientHandShakePacket)sent.Packet;
             handshake.PlayerName.Should().Be("me");
             handshake.Platform.Should().Be(Platform.PC);
-            handshake.IsInGame.Should().BeTrue();
+            handshake.Status.Should().Be(PlayerStatus.Playing);
             sent.Channel.Should().Be(NetworkChannels.Default);
             sent.Method.Should().Be(DeliveryMethod.ReliableOrdered);
         }

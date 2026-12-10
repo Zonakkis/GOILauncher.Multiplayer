@@ -33,6 +33,7 @@ public class MultiplayerMod : ModBase
     private readonly MultiplayerSettings _settings;
     private readonly MultiplayerPanel _panel;
     private readonly ChatHudOverlay _chatHud;
+    private readonly SpectatorHudOverlay _spectatorHud;
     private readonly ModSettingsView _settingsView;
     private MultiplayerCore _core;
     private bool _draftsInitialized;
@@ -44,6 +45,7 @@ public class MultiplayerMod : ModBase
         _settings = new MultiplayerSettings(Name);
         _panel = new MultiplayerPanel(Name, _settings, () => _core?.GameManager);
         _chatHud = new ChatHudOverlay(() => _panel.IsVisible);
+        _spectatorHud = new SpectatorHudOverlay(() => _panel.IsVisible);
         _settingsView = new ModSettingsView(
             () => _core != null,
             () => _panel.FormatStatusSummary(),
@@ -89,6 +91,7 @@ public class MultiplayerMod : ModBase
         // MGC 的 ModManager 不是 DontDestroyOnLoad：切场景重开时旧 ModManager.OnDestroy 只调
         // UnregisterEvents() 而不调 Unload()，随后新场景会通过 Assembly.Load 再建一个新 Mod 实例。
         // 这里销毁旧场景的浮窗和聊天 HUD 并解绑 UI 事件，不销毁常驻的 MultiplayerCore，让新实例在 OnLoad 时重新接管。
+        _spectatorHud.Dispose();
         _chatHud.Dispose();
         _panel.Dispose();
     }
@@ -191,11 +194,14 @@ public class MultiplayerMod : ModBase
             _panel.Bind(_core.MultiplayerClient, _core.MultiplayerServer);
         if (!_chatHud.IsBound)
             _chatHud.Bind(_core.MultiplayerClient);
+        if (!_spectatorHud.IsBound)
+            _spectatorHud.Bind(_core.MultiplayerClient);
     }
 
     private void UnloadMultiplayerCore()
     {
         _settingsView.ClearInitializeError();
+        _spectatorHud.Dispose();
         _chatHud.Dispose();
         _panel.Dispose();
 

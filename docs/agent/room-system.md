@@ -45,5 +45,5 @@ UI 门面与宿主呈现见 `docs/agent/ui-facade.md`，皮肤与出罐的同步
 
 ## 协议版本与安全边界
 
-- 连接密钥固定为 `RoomConstants.ConnectionKey`（`GOILauncher.Rooms.v1`），握手阶段校验，旧版本客户端直接拒绝。
+- 连接密钥固定为 `RoomConstants.ConnectionKey`（`GOILauncher.Rooms.v2`），握手阶段校验，旧版本客户端直接拒绝。
 - 房间密码以独立随机盐 PBKDF2 哈希仅保存在服务端内存中，不进入公开模型、日志或配置。LiteNetLib 传输层未加密，密码仅用于入房准入校验。

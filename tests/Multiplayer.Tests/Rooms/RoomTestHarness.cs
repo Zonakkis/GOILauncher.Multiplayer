@@ -35,7 +35,7 @@ namespace GOILauncher.Multiplayer.Tests.Rooms
                 new SS.SkinRelay(Network, Dispatcher, Players, Rooms, Events, new Mock<ILogger<SS.SkinRelay>>().Object) }) module.Start();
         }
         public void Add(int id, bool isInGame = true)
-        { Dispatcher.Receive(new C2SClientHandShakePacket { PlayerName = "p" + id, Platform = Platform.PC, IsInGame = isInGame }, id); }
+        { Dispatcher.Receive(new C2SClientHandShakePacket { PlayerName = "p" + id, Platform = Platform.PC, Status = isInGame ? PlayerStatus.Playing : PlayerStatus.NotInGame }, id); }
         public S.RoomMembership Member(int id)
         { S.RoomMembership member; Assert.That(Rooms.TryGetMembership(id, out member), Is.True); return member; }
         public RoomInfo Room(int id) => Rooms.Rooms.Single(r => r.Id == id);
@@ -77,7 +77,7 @@ namespace GOILauncher.Multiplayer.Tests.Rooms
             Skin = new CS.ClientSkinSync(Network, Dispatcher, Events, new Mock<ILogger<CS.ClientSkinSync>>().Object, Players);
             State = new CS.ClientPlayerStateSync(Network, Dispatcher, Events, Players);
             foreach (var module in new IStartable[] { Players, Rooms, Chat, Skin, State }) module.Start();
-            Players.SetLocalPlayerInfo(new PlayerInfo(0, "p" + id, Platform.PC, true));
+            Players.SetLocalPlayerInfo(new PlayerInfo(0, "p" + id, Platform.PC, PlayerStatus.Playing));
             Events.Publish(new ServerHandshakeEvent(id));
         }
     }

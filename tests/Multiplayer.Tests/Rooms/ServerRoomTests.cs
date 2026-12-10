@@ -73,7 +73,7 @@ namespace GOILauncher.Multiplayer.Tests.Rooms
         {
             _server.Add(9); _server.Add(8); _server.Add(1);
             int room = _server.Create(9); _server.Join(8, room); _server.Join(1, room);
-            _server.Dispatcher.Receive(new C2SIsInGameUpdatePacket(false), 9);
+            _server.Dispatcher.Receive(new C2SPlayerStatusUpdatePacket(PlayerStatus.NotInGame), 9);
             _server.Room(room).OwnerPlayerId.Should().Be(9); _server.Room(room).PlayerCount.Should().Be(3);
             _server.Execute(9, RoomOperation.Leave);
             _server.Room(room).OwnerPlayerId.Should().Be(8);
@@ -146,7 +146,7 @@ namespace GOILauncher.Multiplayer.Tests.Rooms
             _server.Network.Sent.Clear();
             _server.Dispatcher.Receive(new C2SChatMessagePacket("hi") { MembershipId = _server.Member(1).Id }, 1);
             _server.Dispatcher.Receive(new C2SPlayerStatePacket { MembershipId = _server.Member(1).Id, Sequence = 1 }, 1);
-            _server.Dispatcher.Receive(new C2SIsInGameUpdatePacket(false), 1);
+            _server.Dispatcher.Receive(new C2SPlayerStatusUpdatePacket(PlayerStatus.NotInGame), 1);
             _server.Network.Sent.Should().HaveCount(3).And.OnlyContain(s => s.ClientId == 2);
             _server.Network.Sent.Single(s => s.Packet is S2CPlayerStatePacket).Method.Should().Be(DeliveryMethod.Unreliable);
         }

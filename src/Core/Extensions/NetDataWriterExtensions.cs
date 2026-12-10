@@ -9,5 +9,10 @@ namespace GOILauncher.Multiplayer.Core.Extensions
         {
             writer.Put((byte)platform);
         }
+
+        public static void Put(this NetDataWriter writer, PlayerStatus status)
+        {
+            writer.Put((byte)status);
+        }
     }
 }

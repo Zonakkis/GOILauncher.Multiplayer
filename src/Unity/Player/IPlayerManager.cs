@@ -7,6 +7,7 @@ namespace GOILauncher.Multiplayer.Unity.Player
     {
         LocalPlayer LocalPlayer { get; }
         PlayerBase GetPlayer(int playerId);
+        bool HasRemotePlayer(int playerId);
         IEnumerable<PlayerBase> Players { get; }
     }
 }

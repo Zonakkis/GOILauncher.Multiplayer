@@ -10,15 +10,15 @@ namespace GOILauncher.Multiplayer.Core.Data.Packets
         public int PlayerId { get; set; }
         public string PlayerName { get; set; }
         public Platform Platform { get; set; }
-        public bool IsInGame { get; set; }
+        public PlayerStatus Status { get; set; }
 
         public void Serialize(NetDataWriter writer)
         {
             writer.Put(Scope);
             writer.Put(PlayerId);
             writer.Put(PlayerName);
-            writer.Put(Platform);   
-            writer.Put(IsInGame);
+            writer.Put(Platform);
+            writer.Put(Status);
         }
 
         public void Deserialize(NetDataReader reader)
@@ -27,7 +27,7 @@ namespace GOILauncher.Multiplayer.Core.Data.Packets
             PlayerId = reader.GetInt();
             PlayerName = reader.GetString();
             Platform = reader.GetPlatform();
-            IsInGame = reader.GetBool();
+            Status = reader.GetPlayerStatus();
         }
     }
 }

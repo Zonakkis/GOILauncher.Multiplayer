@@ -27,7 +27,7 @@ namespace GOILauncher.Multiplayer.Server.Services
         void IStartable.Start()
         {
             _dispatcher.RegisterStruct<C2SClientHandShakePacket>(OnClientHandshake);
-            _dispatcher.RegisterStruct<C2SIsInGameUpdatePacket>(OnIsInGameUpdate);
+            _dispatcher.RegisterStruct<C2SPlayerStatusUpdatePacket>(OnPlayerStatusUpdate);
             _events.Subscribe<ClientDisconnectedEvent>(e => _players.Remove(e.ClientId));
             _events.Subscribe<ServerStoppedEvent>(e => _players.Clear());
         }
@@ -36,17 +36,19 @@ namespace GOILauncher.Multiplayer.Server.Services
             // A second handshake must not rename/reinitialize an already authenticated connection.
             PlayerInfo existing;
             if (_players.TryGetValue(sender.Id, out existing)) return;
-            var player = new PlayerInfo(sender.Id, packet.PlayerName, packet.Platform, packet.IsInGame);
+            var status = packet.Status.IsValid() ? packet.Status : PlayerStatus.NotInGame;
+            var player = new PlayerInfo(sender.Id, packet.PlayerName, packet.Platform, status);
             _players.Add(sender.Id, player);
             _events.Publish(new ClientHandshakeEvent(player.Id, player.Name, player.Platform));
         }
-        private void OnIsInGameUpdate(C2SIsInGameUpdatePacket packet, PacketSender sender)
+        private void OnPlayerStatusUpdate(C2SPlayerStatusUpdatePacket packet, PacketSender sender)
         {
             PlayerInfo player;
-            if (!_players.TryGetValue(sender.Id, out player) || player.IsInGame == packet.IsInGame) return;
-            player = player.WithIsInGame(packet.IsInGame);
+            if (!packet.Status.IsValid() || !_players.TryGetValue(sender.Id, out player) || player.Status == packet.Status) return;
+            var previousStatus = player.Status;
+            player = player.WithStatus(packet.Status);
             _players[sender.Id] = player;
-            _events.Publish(new PlayerStatusChangedEvent(player));
+            _events.Publish(new PlayerStatusChangedEvent(player, previousStatus));
         }
     }
 }

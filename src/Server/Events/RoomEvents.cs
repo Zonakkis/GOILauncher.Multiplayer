@@ -5,7 +5,12 @@ namespace GOILauncher.Multiplayer.Server.Events
     public sealed class PlayerStatusChangedEvent
     {
         public PlayerInfo Player { get; private set; }
-        public PlayerStatusChangedEvent(PlayerInfo player) { Player = player; }
+        public PlayerStatus PreviousStatus { get; private set; }
+        public PlayerStatusChangedEvent(PlayerInfo player, PlayerStatus previousStatus)
+        {
+            Player = player;
+            PreviousStatus = previousStatus;
+        }
     }
 
     /// <summary>Published only after membership and ordered roster notifications are committed.</summary>
