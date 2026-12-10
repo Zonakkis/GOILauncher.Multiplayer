@@ -59,6 +59,7 @@ namespace GOILauncher.Multiplayer.Unity.Models
         private bool _savedSaviourEnabled;
         private bool _savedPcEnabled;
         private ProgressMeter _pausedProgressMeter;
+        private float _sliderAxisSign;
 
         public bool IsFrozenForSpectating
         {
@@ -218,44 +219,102 @@ namespace GOILauncher.Multiplayer.Unity.Models
         }
 
         /// <summary>
-        /// 把本地玩家传送到 target 处。两个 Transform 在这里都拿得到：
-        /// this.transform 就是本地玩家（PlayerManager 把本组件挂在 IGameManager.Player 上），
-        /// target 是目标玩家的远端实例，和本地玩家出自同一个 PlayerPrefab，层级结构一致。
+        /// 把本地玩家传送到 target 处并按本地关节几何约束精确复刻目标锤子姿态：
+        /// 先从 target 的 3 个权威自由度按本地 hubJoint / hinge / slider 约束投影出零误差的 6 刚体坐标与旋转
+        /// （保留 Box2D 非模 360° 关节绕数，避免 b2PrismaticJoint / b2WeldJoint 360° 回弹），
+        /// 再在禁用 PlayerControl 与清零关节马达下用极小步长同步物理与 Transform，最后对齐伪光标刚体并清空残留输入。
         /// </summary>
         public void TeleportTo(Transform target)
         {
-            if (_isFrozenForSpectating)
+            if (_isFrozenForSpectating || target == null)
                 return;
 
+            var rbs = Rigidbodies;
             var targetRigidBodies = target.GetComponentsInChildren<Rigidbody2D>();
-            if (Rigidbodies.Length != targetRigidBodies.Length)
+            if (rbs.Length != targetRigidBodies.Length || rbs.Length == 0)
                 return;
+
+            var saviour = Saviour;
+            var goalPos = new Vector2[rbs.Length];
+            var goalRot = new float[rbs.Length];
+            ComputeConstrainedTeleportPose(saviour, rbs, targetRigidBodies, goalPos, goalRot);
+
+            var savedPcEnabled = false;
+            var hasPc = saviour != null && saviour.pc != null;
+            if (hasPc)
+            {
+                savedPcEnabled = saviour.pc.enabled;
+                saviour.pc.enabled = false;
+            }
 
             Physics2DHelper.SetAutoSimulation(false);
             try
             {
-                for (int count = 0; count < 20; count++)
+                ZeroJointMotors(saviour);
+                for (var i = 0; i < rbs.Length; i++)
                 {
-                    bool synced = true;
-                    for (var i = 0; i < Rigidbodies.Length; i++)
-                    {
-                        if (Vector2.Distance(Rigidbodies[i].position, targetRigidBodies[i].position) >= 0.01f)
-                            synced = false;
-                        Rigidbodies[i].position = targetRigidBodies[i].position;
-                        // Rigidbodies[i].transform.rotation = targetRigidBodies[i].transform.rotation;
-                        Rigidbodies[i].velocity = Vector2.zero;
-                        Rigidbodies[i].angularVelocity = 0;
-                    }
-                    Saviour.pc.fakeCursor.position = Saviour.hammer.position;
-                    Physics2D.Simulate(Time.fixedDeltaTime);
+                    if (rbs[i] != null)
+                        rbs[i].Sleep();
+                }
 
-                    if (synced)
-                        break;
+                // 两步极小步长：首步写入精确约束姿态并同步 Transform，次步兜底清掉旧接触/残余微移。
+                for (var pass = 0; pass < 2; pass++)
+                {
+                    ZeroJointMotors(saviour);
+                    for (var i = 0; i < rbs.Length; i++)
+                    {
+                        var rb = rbs[i];
+                        if (rb == null)
+                            continue;
+
+                        rb.velocity = Vector2.zero;
+                        rb.angularVelocity = 0f;
+                        rb.position = goalPos[i];
+                        rb.rotation = goalRot[i];
+                        rb.WakeUp();
+                    }
+
+                    Physics2D.Simulate(Time.fixedDeltaTime * 0.01f);
+                }
+
+                ZeroJointMotors(saviour);
+                for (var i = 0; i < rbs.Length; i++)
+                {
+                    var rb = rbs[i];
+                    if (rb == null)
+                        continue;
+
+                    rb.velocity = Vector2.zero;
+                    rb.angularVelocity = 0f;
+                    rb.WakeUp();
                 }
             }
             finally
             {
                 Physics2DHelper.SetAutoSimulation(true);
+
+                var tipPos = ResolveHammerTipPosition(saviour);
+                var cursorRb = ResolveCursorRigidbody(saviour);
+                if (cursorRb != null)
+                {
+                    cursorRb.velocity = Vector2.zero;
+                    cursorRb.angularVelocity = 0f;
+                    cursorRb.position = tipPos;
+                }
+
+                if (hasPc)
+                {
+                    if (saviour.pc.fakeCursor != null)
+                    {
+                        var cursorZ = saviour.pc.tip != null
+                            ? saviour.pc.tip.position.z - 1f
+                            : saviour.pc.fakeCursor.position.z;
+                        saviour.pc.fakeCursor.position = new Vector3(tipPos.x, tipPos.y, cursorZ);
+                    }
+
+                    ResetPlayerControlState(saviour.pc, tipPos);
+                    saviour.pc.enabled = savedPcEnabled;
+                }
             }
         }
 
@@ -266,6 +325,206 @@ namespace GOILauncher.Multiplayer.Unity.Models
             _savedCursorRb = null;
             _hiddenRenderers.Clear();
             _pausedProgressMeter = null;
+            _sliderAxisSign = 0f;
+        }
+
+        private void ComputeConstrainedTeleportPose(
+            Saviour saviour,
+            Rigidbody2D[] localRbs,
+            Rigidbody2D[] targetRbs,
+            Vector2[] goalPos,
+            float[] goalRot)
+        {
+            for (var i = 0; i < localRbs.Length; i++)
+            {
+                goalPos[i] = targetRbs[i].transform.position;
+                goalRot[i] = localRbs[i] != null
+                    ? ClosestAngle(localRbs[i].rotation, targetRbs[i].transform.eulerAngles.z)
+                    : targetRbs[i].transform.eulerAngles.z;
+            }
+
+            // Player 刚体链固定为 6 节：0=Player, 1=Hub, 2=Slider, 3=Handle, 4=PoleMiddle, 5=Tip。
+            if (saviour == null || localRbs.Length < 6)
+                return;
+
+            // 0: Player（罐子）直接取目标世界位置与最接近当前绕数的世界角度。
+            goalPos[0] = targetRbs[0].transform.position;
+            goalRot[0] = ClosestAngle(localRbs[0].rotation, targetRbs[0].transform.eulerAngles.z);
+
+            // 1: Hub 保持本地锁定旋转（通常为 0°），位置按 hubJoint 锚点从 Player 精确解出，避开远端 Hub 随罐子倾斜的误差。
+            goalRot[1] = (localRbs[1].constraints & RigidbodyConstraints2D.FreezeRotation) != 0
+                ? localRbs[1].rotation
+                : ClosestAngle(localRbs[1].rotation, 0f);
+            Vector2 hubPos;
+            if (TrySolveHingePosition(saviour.hubJoint, localRbs[0], goalPos[0], goalRot[0], localRbs[1], goalRot[1], out hubPos))
+            {
+                goalPos[1] = hubPos;
+            }
+
+            // 2..5: 直接用 Handle -> Tip 的 2D 世界方向向量计算锤子旋转增量，
+            // 完全绕开 Slider/Handle 在 3D 四元数或 eulerAngles.z 上的偏差，
+            // 且对 Slider/Handle/PoleMiddle/Tip 统一加同一增量，保持所有 Box2D 关节未取模相对角零误差。
+            var localShaft = localRbs[5].position - localRbs[3].position;
+            var targetShaft = (Vector2)targetRbs[5].transform.position - (Vector2)targetRbs[3].transform.position;
+            float deltaHammerAngle;
+            if (localShaft.sqrMagnitude > 1e-4f && targetShaft.sqrMagnitude > 1e-4f)
+            {
+                var localShaftAngle = Mathf.Atan2(localShaft.y, localShaft.x) * Mathf.Rad2Deg;
+                var targetShaftAngle = Mathf.Atan2(targetShaft.y, targetShaft.x) * Mathf.Rad2Deg;
+                deltaHammerAngle = Mathf.DeltaAngle(localShaftAngle, targetShaftAngle);
+            }
+            else
+            {
+                deltaHammerAngle = Mathf.DeltaAngle(localRbs[2].rotation, targetRbs[2].transform.eulerAngles.z);
+            }
+
+            // 2: Slider 按精确增量旋转，位置按 hinge 锚点与 Hub 严格对齐。
+            goalRot[2] = localRbs[2].rotation + deltaHammerAngle;
+            Vector2 sliderPos;
+            if (TrySolveHingePosition(saviour.hinge, localRbs[1], goalPos[1], goalRot[1], localRbs[2], goalRot[2], out sliderPos))
+            {
+                goalPos[2] = sliderPos;
+            }
+
+            // 3: Handle 旋转同步加同一增量（防 b2PrismaticJoint 360° 回弹），位置沿新 Slider 导轨投影并按 limits 钳制。
+            goalRot[3] = localRbs[3].rotation + deltaHammerAngle;
+            Vector2 handlePos;
+            if (TrySolveSliderPosition(
+                saviour.slider,
+                localRbs[2], goalPos[2], goalRot[2],
+                localRbs[3], goalRot[3], targetRbs[3].transform.position,
+                out handlePos))
+            {
+                goalPos[3] = handlePos;
+            }
+
+            // 4 & 5: PoleMiddle / Tip 随 Handle 做纯 2D 刚体旋转 + 平移，保持本地 Box2D 关节偏移与绕数完全不变。
+            for (var i = 4; i < localRbs.Length; i++)
+            {
+                goalRot[i] = localRbs[i].rotation + deltaHammerAngle;
+                goalPos[i] = goalPos[3] + Rotate2D(deltaHammerAngle, localRbs[i].position - localRbs[3].position);
+            }
+        }
+
+        private static bool TrySolveHingePosition(
+            AnchoredJoint2D joint,
+            Rigidbody2D knownRb, Vector2 knownPos, float knownRot,
+            Rigidbody2D targetRb, float targetRot,
+            out Vector2 targetPos)
+        {
+            if (joint == null || knownRb == null || targetRb == null)
+            {
+                targetPos = Vector2.zero;
+                return false;
+            }
+
+            var attachedRb = joint.GetComponent<Rigidbody2D>();
+            Vector2 knownAnchor;
+            Vector2 targetAnchor;
+            if (attachedRb == knownRb && joint.connectedBody == targetRb)
+            {
+                knownAnchor = joint.anchor;
+                targetAnchor = joint.connectedAnchor;
+            }
+            else if (attachedRb == targetRb && joint.connectedBody == knownRb)
+            {
+                knownAnchor = joint.connectedAnchor;
+                targetAnchor = joint.anchor;
+            }
+            else
+            {
+                targetPos = Vector2.zero;
+                return false;
+            }
+
+            var worldAnchor = knownPos + Rotate2D(knownRot, Scale2D(knownRb.transform.lossyScale, knownAnchor));
+            targetPos = worldAnchor - Rotate2D(targetRot, Scale2D(targetRb.transform.lossyScale, targetAnchor));
+            return true;
+        }
+
+        private bool TrySolveSliderPosition(
+            SliderJoint2D sliderJoint,
+            Rigidbody2D sliderRb, Vector2 sliderPos, float sliderRot,
+            Rigidbody2D handleRb, float handleRot, Vector2 rawHandlePos,
+            out Vector2 handlePos)
+        {
+            if (sliderJoint == null || sliderRb == null || handleRb == null)
+            {
+                handlePos = Vector2.zero;
+                return false;
+            }
+
+            var attachedRb = sliderJoint.GetComponent<Rigidbody2D>();
+            Vector2 sliderAnchor;
+            Vector2 handleAnchor;
+            bool attachedIsSlider;
+            if (attachedRb == sliderRb && sliderJoint.connectedBody == handleRb)
+            {
+                sliderAnchor = sliderJoint.anchor;
+                handleAnchor = sliderJoint.connectedAnchor;
+                attachedIsSlider = true;
+            }
+            else if (attachedRb == handleRb && sliderJoint.connectedBody == sliderRb)
+            {
+                sliderAnchor = sliderJoint.connectedAnchor;
+                handleAnchor = sliderJoint.anchor;
+                attachedIsSlider = false;
+            }
+            else
+            {
+                handlePos = Vector2.zero;
+                return false;
+            }
+
+            var curAxisDeg = (attachedIsSlider ? sliderRb.rotation : handleRb.rotation) + sliderJoint.angle;
+            var curAxis = AngleToUnitVector(curAxisDeg);
+            var curSliderAnchorWorld = sliderRb.position + Rotate2D(sliderRb.rotation, Scale2D(sliderRb.transform.lossyScale, sliderAnchor));
+            var curHandleAnchorWorld = handleRb.position + Rotate2D(handleRb.rotation, Scale2D(handleRb.transform.lossyScale, handleAnchor));
+            var curProj = Vector2.Dot(curHandleAnchorWorld - curSliderAnchorWorld, curAxis);
+            if (Mathf.Abs(sliderJoint.jointTranslation) > 1e-3f && Mathf.Abs(curProj) > 1e-3f)
+            {
+                _sliderAxisSign = (curProj * sliderJoint.jointTranslation >= 0f) ? 1f : -1f;
+            }
+
+            var goalAxisDeg = (attachedIsSlider ? sliderRot : handleRot) + sliderJoint.angle;
+            var goalAxis = AngleToUnitVector(goalAxisDeg);
+            var goalSliderAnchorWorld = sliderPos + Rotate2D(sliderRot, Scale2D(sliderRb.transform.lossyScale, sliderAnchor));
+            var rawHandleAnchorWorld = rawHandlePos + Rotate2D(handleRot, Scale2D(handleRb.transform.lossyScale, handleAnchor));
+            var proj = Vector2.Dot(rawHandleAnchorWorld - goalSliderAnchorWorld, goalAxis);
+
+            if (sliderJoint.useLimits && _sliderAxisSign != 0f)
+            {
+                var translation = Mathf.Clamp(proj * _sliderAxisSign, sliderJoint.limits.min, sliderJoint.limits.max);
+                proj = translation * _sliderAxisSign;
+            }
+
+            var constrainedHandleAnchorWorld = goalSliderAnchorWorld + goalAxis * proj;
+            handlePos = constrainedHandleAnchorWorld - Rotate2D(handleRot, Scale2D(handleRb.transform.lossyScale, handleAnchor));
+            return true;
+        }
+
+        private static float ClosestAngle(float referenceAngle, float targetAngle)
+        {
+            return referenceAngle + Mathf.DeltaAngle(referenceAngle, targetAngle);
+        }
+
+        private static Vector2 AngleToUnitVector(float degrees)
+        {
+            var rad = degrees * Mathf.Deg2Rad;
+            return new Vector2(Mathf.Cos(rad), Mathf.Sin(rad));
+        }
+
+        private static Vector2 Rotate2D(float degrees, Vector2 v)
+        {
+            var rad = degrees * Mathf.Deg2Rad;
+            var cos = Mathf.Cos(rad);
+            var sin = Mathf.Sin(rad);
+            return new Vector2(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
+        }
+
+        private static Vector2 Scale2D(Vector3 scale, Vector2 v)
+        {
+            return new Vector2(v.x * scale.x, v.y * scale.y);
         }
 
         private void HideRenderers(Saviour saviour)
