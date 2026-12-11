@@ -15,11 +15,11 @@ namespace GOILauncher.Multiplayer.UI.Config
     /// 端口的合法范围，和"清空主机名等于回到默认值"。
     /// </summary>
     /// <remarks>
-    /// PlayerName / ClientHost / ClientPort / ServerPort 存的是**初值**：设置页是唯一写入方，
-    /// 客户端页和服务端页只拿它们填输入框；玩家在那两页临时改成别的值只影响那一次连接，不回写。
+    /// PlayerName / ClientHost / ClientPort / ServerPort 由客户端页与服务端页自动保存，不再在设置页单独配置；
+    /// 对应页面启动时直接读取这些值填回输入框。
     /// <para>
     /// HideServerPage 是 UI 可见性，不是联机开关：它只决定主面板上出不出现"服务端"页签，内嵌服务端
-    /// 照样加载。设置页里的"服务端设置"块不受它影响——那份默认端口是给页签用的，两块各有各的去留理由。
+    /// 照样加载。
     /// </para>
     /// <para>
     /// Enabled 是联机开关落下来的那一份：唯一真值是宿主手里的 MultiplayerCore 实例在不在，宿主在每次加载与
@@ -33,7 +33,7 @@ namespace GOILauncher.Multiplayer.UI.Config
 
         public const bool DefaultEnabled = true;
         public const string DefaultPlayerName = "";
-        public const string DefaultClientHost = "127.0.0.1";
+        public const string DefaultClientHost = "23.99.123.67";
         public const int DefaultClientPort = 9027;
         public const int DefaultServerPort = 9027;
         public const bool DefaultHideServerPage = true;
@@ -60,26 +60,18 @@ namespace GOILauncher.Multiplayer.UI.Config
             _enabled = config.Bind(Section, "Enabled", DefaultEnabled,
                 "联机开关。关掉即销毁整套联机模块，下次启动按这里自动加载；游戏里随时可以重新开启。");
             _playerName = config.Bind(Section, "PlayerName", DefaultPlayerName,
-                "客户端页名字输入框的初值。留空是合法的还没填，连接时会被客户端页拦下。");
+                "客户端页自动保存的玩家名字。留空是合法的还没填，连接时会被客户端页拦下。");
             _clientHost = config.Bind(Section, "ClientHost", DefaultClientHost,
-                "客户端页服务器地址输入框的初值。");
+                "客户端页自动保存的服务器地址。");
             _clientPort = config.Bind(Section, "ClientPort", DefaultClientPort,
-                "客户端页端口输入框的初值。");
+                "客户端页自动保存的服务器端口。");
             _serverPort = config.Bind(Section, "ServerPort", DefaultServerPort,
-                "服务端页启动端口输入框的初值。");
+                "服务端页自动保存的启动端口。");
             _hideServerPage = config.Bind(Section, "HideServerPage", DefaultHideServerPage,
                 "隐藏“服务端”页签。只影响主面板上看不看得到这个页签，内嵌服务端仍然照常加载。");
             _theme = config.Bind(Section, "Theme", DefaultTheme,
                 "桌面联机界面主题（Light 浅色 / Dark 深色）。");
         }
-
-        public event Action<string> PlayerNameChanged;
-
-        public event Action<string> ClientHostChanged;
-
-        public event Action<int> ClientPortChanged;
-
-        public event Action<int> ServerPortChanged;
 
         /// <summary>
         /// 联机开关。当前有没有加载以宿主手里的 MultiplayerCore 实例在不在为准，宿主在每次加载与销毁后回写这里。
@@ -151,7 +143,6 @@ namespace GOILauncher.Multiplayer.UI.Config
 
             _playerName.Value = value;
             Save();
-            PlayerNameChanged?.Invoke(value);
         }
 
         /// <summary>空白按"清空即恢复默认"处理，免得存下一个连不上去的主机。</summary>
@@ -163,11 +154,10 @@ namespace GOILauncher.Multiplayer.UI.Config
 
             _clientHost.Value = value;
             Save();
-            ClientHostChanged?.Invoke(value);
         }
 
         /// <summary>
-        /// 客户端页的默认端口。越界直接抛：校验玩家输入是 UI 的事，走到这里就是 bug。
+        /// 客户端页端口。越界直接抛：校验玩家输入是 UI 的事，走到这里就是 bug。
         /// </summary>
         public void SetClientPort(int port)
         {
@@ -177,7 +167,6 @@ namespace GOILauncher.Multiplayer.UI.Config
 
             _clientPort.Value = port;
             Save();
-            ClientPortChanged?.Invoke(port);
         }
 
         /// <summary>
@@ -210,10 +199,9 @@ namespace GOILauncher.Multiplayer.UI.Config
 
             _serverPort.Value = port;
             Save();
-            ServerPortChanged?.Invoke(port);
         }
 
-        // ConfigFile 只在 Value 被赋值时标脏。这里显式存一次，让"设置页提交"和"文件已写"
+        // ConfigFile 只在 Value 被赋值时标脏。这里显式存一次，让"UI 提交"和"文件已写"
         // 是同一件事：崩溃不会丢掉玩家已经改过的设置，也不用等 BepInEx 的自动保存时机。
         private void Save()
         {

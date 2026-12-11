@@ -4,7 +4,7 @@ using GOILauncher.Multiplayer.UI.Config;
 namespace GOILauncher.Multiplayer.UI;
 
 /// <summary>
-/// 桌面端共享的端口解析与格式化工具：客户端页、服务端页与设置页共用同一套合法范围与错误文案。
+/// 桌面端共享的端口解析与格式化工具：客户端页与服务端页共用同一套合法范围与错误文案。
 /// </summary>
 internal static class PortInputHelper
 {

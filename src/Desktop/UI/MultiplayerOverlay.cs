@@ -66,7 +66,7 @@ internal sealed class MultiplayerOverlay : IDisposable
         _roomDialog = new RoomDialogOverlay();
         _clientPage = new ClientPage(settings, ShowToast, _roomDialog, _theme);
         _serverPage = new ServerPage(settings, ShowToast, _theme);
-        _settingsPage = new SettingsPage(settings, _theme, ShowToast);
+        _settingsPage = new SettingsPage(settings, _theme);
         _showServerTab.Value = !settings.HideServerPage;
     }
 
@@ -134,7 +134,6 @@ internal sealed class MultiplayerOverlay : IDisposable
             return;
 
         _roomDialog.Close();
-        _settingsPage.CommitInputs();
         _clientPage.OnVisibilityChanged(false);
         _serverPage.OnVisibilityChanged(false);
         _root.SetVisible(false);
@@ -337,9 +336,7 @@ internal sealed class MultiplayerOverlay : IDisposable
         if (_activeTab.Value == target)
             return;
 
-        if (_activeTab.Value == NavTab.Settings)
-            _settingsPage.CommitInputs();
-        else if (_activeTab.Value == NavTab.Client)
+        if (_activeTab.Value == NavTab.Client)
             _clientPage.OnVisibilityChanged(false);
 
         _activeTab.Value = target;

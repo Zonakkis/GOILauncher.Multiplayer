@@ -27,6 +27,7 @@ internal sealed class ClientPage
     private readonly ISignal<UiTheme> _theme;
 
     private IMultiplayerClient _client;
+    private bool _suppressAutoSave;
     private bool _isConnecting;
     private bool _disconnectRequested;
     private int _joiningRoomId;
@@ -60,14 +61,12 @@ internal sealed class ClientPage
         _lastServerHost = _settings.ClientHost;
         _lastServerPort = _settings.ClientPort;
 
-        _playerName.Value = _settings.PlayerName;
-        _serverHost.Value = _settings.ClientHost;
-        _serverPort.Value = PortInputHelper.FormatPort(_settings.ClientPort);
+        SyncInputsFromSettings();
 
         _roomDialog.ActiveChanged += _ => RefreshState();
-        _settings.PlayerNameChanged += OnDefaultNameChanged;
-        _settings.ClientHostChanged += OnDefaultHostChanged;
-        _settings.ClientPortChanged += OnDefaultPortChanged;
+        _playerName.Subscribe(OnPlayerNameChanged, emitImmediately: false);
+        _serverHost.Subscribe(OnServerHostChanged, emitImmediately: false);
+        _serverPort.Subscribe(OnServerPortChanged, emitImmediately: false);
 
         RefreshState();
     }
@@ -183,12 +182,12 @@ internal sealed class ClientPage
                 Row(spacing: 12f, crossAlign: CrossAxisAlign.Center, children:
                 [
                     Label("服务器地址").Secondary().Width(84f),
-                    TextInput(_serverHost, placeholder: _settings.ClientHost)
+                    TextInput(_serverHost, placeholder: MultiplayerSettings.DefaultClientHost)
                         .ReadOnly(_connectionReadOnly)
                         .Flex(1),
                     Gap(4f),
                     Label("端口").Secondary().Align(TextAnchor.MiddleRight).Width(44f),
-                    TextInput(_serverPort, placeholder: PortInputHelper.FormatPort(_settings.ClientPort))
+                    TextInput(_serverPort, placeholder: PortInputHelper.FormatPort(MultiplayerSettings.DefaultClientPort))
                         .IntegerOnly()
                         .MaxLength(5)
                         .ReadOnly(_connectionReadOnly)
@@ -265,8 +264,6 @@ internal sealed class ClientPage
         $"{room.PlayerCount} / {(room.MaxPlayers == 0 ? "∞" : room.MaxPlayers.ToString())}";
 
     private bool IsLoaded => _client != null;
-
-    private bool IsConnectionIdle => !_isConnecting && (_client == null || !_client.IsConnected);
 
     private bool CanOperateRooms =>
         IsLoaded &&
@@ -375,17 +372,18 @@ internal sealed class ClientPage
 
         string serverHost = (_serverHost.Value ?? string.Empty).Trim();
         if (string.IsNullOrWhiteSpace(serverHost))
-        {
             serverHost = _settings.ClientHost;
-            _serverHost.Value = serverHost;
-        }
 
         if (!PortInputHelper.TryParsePort(_serverPort.Value, out int serverPort))
         {
             _showToast(PortInputHelper.InvalidPortMessage);
             return;
         }
-        _serverPort.Value = PortInputHelper.FormatPort(serverPort);
+
+        _settings.SetPlayerName(playerName);
+        _settings.SetClientHost(serverHost);
+        _settings.SetClientPort(serverPort);
+        SyncInputsFromSettings();
 
         _lastServerHost = serverHost;
         _lastServerPort = serverPort;
@@ -455,21 +453,45 @@ internal sealed class ClientPage
         RefreshState();
     }
 
-    private void OnDefaultNameChanged(string name)
+    private void SyncInputsFromSettings()
     {
-        if (IsConnectionIdle)
-            _playerName.Value = name;
+        _suppressAutoSave = true;
+        try
+        {
+            _playerName.Value = _settings.PlayerName;
+            _serverHost.Value = _settings.ClientHost;
+            _serverPort.Value = PortInputHelper.FormatPort(_settings.ClientPort);
+        }
+        finally
+        {
+            _suppressAutoSave = false;
+        }
     }
 
-    private void OnDefaultHostChanged(string host)
+    private void OnPlayerNameChanged(string value)
     {
-        if (IsConnectionIdle)
-            _serverHost.Value = host;
+        if (_suppressAutoSave)
+            return;
+
+        _settings.SetPlayerName(value);
     }
 
-    private void OnDefaultPortChanged(int port)
+    private void OnServerHostChanged(string value)
     {
-        if (IsConnectionIdle)
-            _serverPort.Value = PortInputHelper.FormatPort(port);
+        if (_suppressAutoSave)
+            return;
+
+        string trimmed = (value ?? string.Empty).Trim();
+        if (trimmed.Length > 0)
+            _settings.SetClientHost(trimmed);
+    }
+
+    private void OnServerPortChanged(string value)
+    {
+        if (_suppressAutoSave)
+            return;
+
+        if (PortInputHelper.TryParsePort(value, out int port))
+            _settings.SetClientPort(port);
     }
 }

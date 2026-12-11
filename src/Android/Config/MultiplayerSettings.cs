@@ -12,7 +12,7 @@ namespace GOILauncher.Multiplayer.Android.Config;
 public sealed class MultiplayerSettings
 {
     public const string DefaultPlayerName = "";
-    public const string DefaultClientHost = "127.0.0.1";
+    public const string DefaultClientHost = "23.99.123.67";
     public const int DefaultClientPort = 9027;
     public const int DefaultServerPort = 9027;
     public const bool DefaultHideServerPage = true;

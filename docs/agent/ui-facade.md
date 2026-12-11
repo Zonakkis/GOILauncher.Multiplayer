@@ -68,7 +68,7 @@ UI 宿主通过四个入口访问联机核心与游戏运行时：
 - `Plugin` 唯一持有 `MultiplayerCore`；启动时按配置决定是否自动 `Load()`，加载失败或卸载时通过 `SyncLoadedState()` 回写开关状态。
 - 界面基于仓库内 `FluentUGUI`（`UiRoot` + `Signal<T>` / `ReactiveList<T>`），由三组浮层组成：主浮窗 `MultiplayerOverlay`（F2 开关，不受联机是否加载限制）、聊天 HUD `ChatHudOverlay`（随联机加载显隐）、玩家列表 `PlayerListOverlay`（按住 Tab 展示，10 Hz 原地更新行内距离信号，按住 Tab + Space 解锁鼠标点击传送）。
 - `Plugin.ApplyCursorState` 统一管理解锁系统光标（在 `LateUpdate` 兜底）与屏蔽游戏 `Cursor` 刚体；输入框聚焦或模态弹窗打开/同帧关闭时拦截游戏快捷键，Esc 通过 Harmony Prefix 拦截 `SettingsManager.ToggleMenu`。
-- 配置由宿主层的 `Desktop/Config/MultiplayerSettings`（BepInEx `ConfigFile` 的 `Multiplayer` 节）独立管理，核心层不感知。设置页是持久化默认项的唯一写入方，客户端/服务端页的临时修改不回写；端口校验、默认值与具体配置项以代码为准。
+- 配置由宿主层的 `Desktop/Config/MultiplayerSettings`（BepInEx `ConfigFile` 的 `Multiplayer` 节）独立管理，核心层不感知。设置页仅负责常规项（联机开关、隐藏服务端页签、界面主题），客户端页与服务端页的输入自动保存；端口校验、默认值与具体配置项以代码为准。
 
 ### Android（`src/Android`，MGC Modpack + FluentUGUI）
 

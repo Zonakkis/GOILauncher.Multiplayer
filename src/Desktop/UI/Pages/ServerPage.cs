@@ -19,6 +19,7 @@ internal sealed class ServerPage
     private readonly ISignal<UiTheme> _theme;
 
     private IMultiplayerServer _server;
+    private bool _suppressAutoSave;
     private int _lastListenPort;
 
     private readonly Signal<string> _statusTitle = Signal.Of("联机未启用");
@@ -37,8 +38,8 @@ internal sealed class ServerPage
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
 
         _lastListenPort = _settings.ServerPort;
-        _portText.Value = PortInputHelper.FormatPort(_settings.ServerPort);
-        _settings.ServerPortChanged += OnDefaultPortChanged;
+        SyncInputsFromSettings();
+        _portText.Subscribe(OnServerPortChanged, emitImmediately: false);
 
         RefreshState();
     }
@@ -101,7 +102,7 @@ internal sealed class ServerPage
                 Row(spacing: 12f, crossAlign: CrossAxisAlign.Center, children:
                 [
                     Label("启动端口").Secondary().Width(84f),
-                    TextInput(_portText, placeholder: PortInputHelper.FormatPort(_settings.ServerPort))
+                    TextInput(_portText, placeholder: PortInputHelper.FormatPort(MultiplayerSettings.DefaultServerPort))
                         .IntegerOnly()
                         .MaxLength(5)
                         .ReadOnly(_portReadOnly)
@@ -131,7 +132,9 @@ internal sealed class ServerPage
             _showToast(PortInputHelper.InvalidPortMessage);
             return;
         }
-        _portText.Value = PortInputHelper.FormatPort(port);
+
+        _settings.SetServerPort(port);
+        SyncInputsFromSettings();
 
         try
         {
@@ -202,11 +205,29 @@ internal sealed class ServerPage
         }
     }
 
-    private void OnDefaultPortChanged(int port)
+    private void SyncInputsFromSettings()
     {
-        if (_server != null && _server.IsRunning)
+        _suppressAutoSave = true;
+        try
+        {
+            _portText.Value = PortInputHelper.FormatPort(_settings.ServerPort);
+        }
+        finally
+        {
+            _suppressAutoSave = false;
+        }
+    }
+
+    private void OnServerPortChanged(string value)
+    {
+        if (_suppressAutoSave)
             return;
 
-        _portText.Value = PortInputHelper.FormatPort(port);
+        if (PortInputHelper.TryParsePort(value, out int port))
+        {
+            _settings.SetServerPort(port);
+            if (_server == null || !_server.IsRunning)
+                _lastListenPort = port;
+        }
     }
 }

@@ -4,14 +4,13 @@ using FluentUGUI.Core;
 using FluentUGUI.Reactive;
 using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.UI.Config;
-using UnityEngine;
 using static FluentUGUI.UI;
 
 namespace GOILauncher.Multiplayer.UI.Pages;
 
 /// <summary>
-/// 设置页：持久化设置的唯一写入方。
-/// 区块标题置于卡片外部，卡片内部只保留设置项与柔和分隔线。
+/// 设置页：仅保留「常规」设置项（联机总开关、隐藏服务端页面、界面主题）。
+/// 客户端与服务端参数由对应页面自动保存。
 /// </summary>
 internal sealed class SettingsPage
 {
@@ -22,15 +21,10 @@ internal sealed class SettingsPage
     ];
 
     private readonly MultiplayerSettings _settings;
-    private readonly Action<string> _showToast;
     private readonly Signal<UiTheme> _theme;
 
     private readonly Signal<bool> _loaded = Signal.Of(false);
     private readonly Signal<bool> _hideServerPage = Signal.Of(MultiplayerSettings.DefaultHideServerPage);
-    private readonly Signal<string> _playerName = Signal.Of(string.Empty);
-    private readonly Signal<string> _clientHost = Signal.Of(MultiplayerSettings.DefaultClientHost);
-    private readonly Signal<string> _clientPort = Signal.Of(PortInputHelper.FormatPort(MultiplayerSettings.DefaultClientPort));
-    private readonly Signal<string> _serverPort = Signal.Of(PortInputHelper.FormatPort(MultiplayerSettings.DefaultServerPort));
 
     /// <summary>玩家点击联机总开关。真值在宿主，这里只发出意图。</summary>
     public event Action<bool> LoadToggled;
@@ -38,11 +32,10 @@ internal sealed class SettingsPage
     /// <summary>玩家切换“隐藏服务端页面”。已落盘，由宿主应用到导航栏。</summary>
     public event Action<bool> HideServerPageToggled;
 
-    public SettingsPage(MultiplayerSettings settings, Signal<UiTheme> theme, Action<string> showToast)
+    public SettingsPage(MultiplayerSettings settings, Signal<UiTheme> theme)
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
-        _showToast = showToast ?? throw new ArgumentNullException(nameof(showToast));
         RefreshFromSettings();
     }
 
@@ -55,18 +48,6 @@ internal sealed class SettingsPage
     {
         _hideServerPage.Value = _settings.HideServerPage;
         _theme.Value = MultiplayerOverlay.ResolveTheme(_settings.Theme);
-        _playerName.Value = _settings.PlayerName;
-        _clientHost.Value = _settings.ClientHost;
-        _clientPort.Value = PortInputHelper.FormatPort(_settings.ClientPort);
-        _serverPort.Value = PortInputHelper.FormatPort(_settings.ServerPort);
-    }
-
-    public void CommitInputs()
-    {
-        OnPlayerNameEndEdit(_playerName.Value);
-        OnClientHostEndEdit(_clientHost.Value);
-        OnClientPortEndEdit(_clientPort.Value);
-        OnServerPortEndEdit(_serverPort.Value);
     }
 
     public UiNode Build()
@@ -98,54 +79,6 @@ internal sealed class SettingsPage
                                 OnThemeSelected,
                                 labelSelector: t => t.IsLight ? "浅色" : "深色")
                                 .Width(148f)),
-                    ])).Border(1f)),
-
-            BuildSection(
-                header: Row(spacing: 8f, crossAlign: CrossAxisAlign.Center, children:
-                [
-                    Label("客户端默认配置").Heading().Flex(1),
-                    Label("失焦自动保存").Small().Muted(),
-                ]),
-                card: Card(
-                    padding: Insets.Symmetric(20f, 16f),
-                    child: Column(spacing: 14f, children:
-                    [
-                        Row(spacing: 12f, crossAlign: CrossAxisAlign.Center, children:
-                        [
-                            Label("名字").Secondary().Width(84f),
-                            TextInput(_playerName)
-                                .OnEndEdit(OnPlayerNameEndEdit)
-                                .Flex(1),
-                        ]),
-                        Row(spacing: 12f, crossAlign: CrossAxisAlign.Center, children:
-                        [
-                            Label("默认主机").Secondary().Width(84f),
-                            TextInput(_clientHost, placeholder: MultiplayerSettings.DefaultClientHost)
-                                .OnEndEdit(OnClientHostEndEdit)
-                                .Flex(1),
-                            Gap(6f),
-                            Label("端口").Secondary().Align(TextAnchor.MiddleRight).Width(44f),
-                            TextInput(_clientPort, placeholder: PortInputHelper.FormatPort(MultiplayerSettings.DefaultClientPort))
-                                .IntegerOnly()
-                                .MaxLength(5)
-                                .OnEndEdit(OnClientPortEndEdit)
-                                .Width(104f),
-                        ]),
-                    ])).Border(1f)),
-
-            BuildSection(
-                header: Label("服务端默认配置").Heading(),
-                card: Card(
-                    padding: Insets.Symmetric(20f, 16f),
-                    child: Row(spacing: 12f, crossAlign: CrossAxisAlign.Center, children:
-                    [
-                        Label("默认端口").Secondary().Width(84f),
-                        TextInput(_serverPort, placeholder: PortInputHelper.FormatPort(MultiplayerSettings.DefaultServerPort))
-                            .IntegerOnly()
-                            .MaxLength(5)
-                            .OnEndEdit(OnServerPortEndEdit)
-                            .Width(120f),
-                        Spacer(),
                     ])).Border(1f)),
         ]).Fill();
     }
@@ -195,40 +128,5 @@ internal sealed class SettingsPage
         UiThemeMode mode = selected.IsLight ? UiThemeMode.Light : UiThemeMode.Dark;
         _settings.SetTheme(mode);
         _theme.Value = MultiplayerOverlay.ResolveTheme(_settings.Theme);
-    }
-
-    private void OnPlayerNameEndEdit(string value)
-    {
-        _settings.SetPlayerName(value);
-        _playerName.Value = _settings.PlayerName;
-    }
-
-    private void OnClientHostEndEdit(string value)
-    {
-        _settings.SetClientHost(value);
-        _clientHost.Value = _settings.ClientHost;
-    }
-
-    private void OnClientPortEndEdit(string value)
-    {
-        CommitPort(_clientPort, value, _settings.ClientPort, _settings.SetClientPort);
-    }
-
-    private void OnServerPortEndEdit(string value)
-    {
-        CommitPort(_serverPort, value, _settings.ServerPort, _settings.SetServerPort);
-    }
-
-    private void CommitPort(Signal<string> field, string rawValue, int currentValue, Action<int> apply)
-    {
-        if (PortInputHelper.TryParsePort(rawValue, out int port))
-        {
-            apply(port);
-            field.Value = PortInputHelper.FormatPort(port);
-            return;
-        }
-
-        _showToast(PortInputHelper.InvalidPortMessage);
-        field.Value = PortInputHelper.FormatPort(currentValue);
     }
 }
