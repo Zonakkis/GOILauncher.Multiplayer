@@ -15,7 +15,7 @@ RUN corepack enable \
 # =========================
 # Build stage
 # =========================
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 
 WORKDIR /app
 
@@ -38,7 +38,7 @@ RUN dotnet publish "src/DedicatedServer/DedicatedServer.csproj" \
 # 必须是 aspnet 而不是 runtime：dotnet/runtime 只含 Microsoft.NETCore.App，
 # ASP.NET Core 共享框架（Kestrel/Razor）不在里面，用 runtime 镜像会在启动时
 # 直接报 "It was not possible to find any compatible framework version"。
-FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 
 WORKDIR /app
 
