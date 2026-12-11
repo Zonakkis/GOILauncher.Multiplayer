@@ -22,14 +22,14 @@ namespace GOILauncher.Multiplayer.Core.Data.Packets
 
         public void Serialize(NetDataWriter writer)
         {
-            writer.Put(MembershipId);
+            writer.PutVarULong(MembershipId);
             writer.Put(Content);
             writer.Put(Timestamp);
         }
 
         public void Deserialize(NetDataReader reader)
         {
-            MembershipId = reader.GetULong();
+            MembershipId = reader.GetVarULong();
             Content = reader.GetString();
             Timestamp = reader.GetLong();
         }

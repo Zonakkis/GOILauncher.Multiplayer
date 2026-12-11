@@ -33,7 +33,19 @@ namespace GOILauncher.Multiplayer.Tests.Client
             Send(packet, NetworkChannels.Default, method);
         }
 
+        public void Send<TPacket>(TPacket packet, DeliveryMethod method)
+            where TPacket : INetSerializable
+        {
+            Send(packet, NetworkChannels.Default, method);
+        }
+
         public void Send(INetSerializable packet, byte channel, DeliveryMethod method)
+        {
+            Sent.Add(new SentPacket(packet, channel, method));
+        }
+
+        public void Send<TPacket>(TPacket packet, byte channel, DeliveryMethod method)
+            where TPacket : INetSerializable
         {
             Sent.Add(new SentPacket(packet, channel, method));
         }

@@ -37,11 +37,10 @@ namespace GOILauncher.Multiplayer.Core.Extensions
         public static ContainerBuilder RegisterClientCore(this ContainerBuilder builder)
         {
             builder.RegisterType<ClientEventBus>().As<IClientEventBus>().SingleInstance();
-            // Each role owns a private NetPacketProcessor. Sharing one would let a packet
+            // Each role owns a private PacketDispatcher. Sharing one would let a packet
             // arriving on the server socket invoke a client-side handler (and vice versa)
             // whenever both roles run in the same process.
             builder.Register(c => new ClientPacketDispatcher(
-                    new NetPacketProcessor(),
                     c.Resolve<ILogger<PacketDispatcher>>()))
                 .As<IClientPacketDispatcher>()
                 .SingleInstance();
@@ -68,7 +67,6 @@ namespace GOILauncher.Multiplayer.Core.Extensions
         {
             builder.RegisterType<ServerEventBus>().As<IServerEventBus>().SingleInstance();
             builder.Register(c => new ServerPacketDispatcher(
-                    new NetPacketProcessor(),
                     c.Resolve<ILogger<PacketDispatcher>>()))
                 .As<IServerPacketDispatcher>()
                 .SingleInstance();

@@ -7,6 +7,6 @@ namespace GOILauncher.Multiplayer.Core.Data.Constants
         public const int MaxNameLength = 64;
         public const int MaxPasswordLength = 128;
         // Changing a wire layout must also change this key. There is no legacy protocol adapter.
-        public const string ConnectionKey = "GOILauncher.Rooms.v2";
+        public const string ConnectionKey = "GOILauncher.Rooms.v3";
     }
 }

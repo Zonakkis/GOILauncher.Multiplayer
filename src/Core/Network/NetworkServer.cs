@@ -1,7 +1,6 @@
 using System;
 using GOILauncher.Multiplayer.Core.Event;
 using System.Collections.Generic;
-using System.Linq;
 using GOILauncher.Multiplayer.Core.Data.Constants;
 using GOILauncher.Multiplayer.Core.Log;
 using LiteNetLib;
@@ -87,13 +86,29 @@ namespace GOILauncher.Multiplayer.Network
             Send(clientId, packet, NetworkChannels.Default, method);
         }
 
+        public void Send<TPacket>(int clientId, TPacket packet, DeliveryMethod method)
+            where TPacket : INetSerializable
+        {
+            Send(clientId, packet, NetworkChannels.Default, method);
+        }
+
         public void Send(int clientId, INetSerializable packet, byte channel, DeliveryMethod method)
         {
             var peer = _netManager.GetPeerById(clientId);
             if (peer == null) return;
 
-            var bytes = NetSerializablePacketWriter.Write(packet);
-            peer.Send(bytes, channel, method);
+            var writer = NetSerializablePacketWriter.WriteToShared(packet);
+            peer.Send(writer, channel, method);
+        }
+
+        public void Send<TPacket>(int clientId, TPacket packet, byte channel, DeliveryMethod method)
+            where TPacket : INetSerializable
+        {
+            var peer = _netManager.GetPeerById(clientId);
+            if (peer == null) return;
+
+            var writer = NetSerializablePacketWriter.WriteToShared(packet);
+            peer.Send(writer, channel, method);
         }
 
         public void Multicast(IEnumerable<int> clientIds, INetSerializable packet, DeliveryMethod method)
@@ -101,13 +116,45 @@ namespace GOILauncher.Multiplayer.Network
             Multicast(clientIds, packet, NetworkChannels.Default, method);
         }
 
+        public void Multicast<TPacket>(IEnumerable<int> clientIds, TPacket packet, DeliveryMethod method)
+            where TPacket : INetSerializable
+        {
+            Multicast(clientIds, packet, NetworkChannels.Default, method);
+        }
+
         public void Multicast(IEnumerable<int> clientIds, INetSerializable packet, byte channel, DeliveryMethod method)
         {
+            NetDataWriter writer = null;
             foreach (var clientId in clientIds)
             {
                 try
                 {
-                    Send(clientId, packet, channel, method);
+                    var peer = _netManager.GetPeerById(clientId);
+                    if (peer == null) continue;
+                    if (writer == null)
+                        writer = NetSerializablePacketWriter.WriteToShared(packet);
+                    peer.Send(writer, channel, method);
+                }
+                catch (Exception e)
+                {
+                    _logger.Error($"Failed to send packet to client {clientId}: {e.Message}");
+                }
+            }
+        }
+
+        public void Multicast<TPacket>(IEnumerable<int> clientIds, TPacket packet, byte channel, DeliveryMethod method)
+            where TPacket : INetSerializable
+        {
+            NetDataWriter writer = null;
+            foreach (var clientId in clientIds)
+            {
+                try
+                {
+                    var peer = _netManager.GetPeerById(clientId);
+                    if (peer == null) continue;
+                    if (writer == null)
+                        writer = NetSerializablePacketWriter.WriteToShared(packet);
+                    peer.Send(writer, channel, method);
                 }
                 catch (Exception e)
                 {
@@ -118,8 +165,43 @@ namespace GOILauncher.Multiplayer.Network
 
         public void Broadcast(INetSerializable packet, DeliveryMethod method)
         {
-            var peerIds = _netManager.ConnectedPeerList.Select(peer => peer.Id);
-            Multicast(peerIds, packet, method);
+            NetDataWriter writer = null;
+            var peers = _netManager.ConnectedPeerList;
+            for (var i = 0; i < peers.Count; i++)
+            {
+                var peer = peers[i];
+                try
+                {
+                    if (writer == null)
+                        writer = NetSerializablePacketWriter.WriteToShared(packet);
+                    peer.Send(writer, NetworkChannels.Default, method);
+                }
+                catch (Exception e)
+                {
+                    _logger.Error($"Failed to send packet to client {peer.Id}: {e.Message}");
+                }
+            }
+        }
+
+        public void Broadcast<TPacket>(TPacket packet, DeliveryMethod method)
+            where TPacket : INetSerializable
+        {
+            NetDataWriter writer = null;
+            var peers = _netManager.ConnectedPeerList;
+            for (var i = 0; i < peers.Count; i++)
+            {
+                var peer = peers[i];
+                try
+                {
+                    if (writer == null)
+                        writer = NetSerializablePacketWriter.WriteToShared(packet);
+                    peer.Send(writer, NetworkChannels.Default, method);
+                }
+                catch (Exception e)
+                {
+                    _logger.Error($"Failed to send packet to client {peer.Id}: {e.Message}");
+                }
+            }
         }
     }
 }

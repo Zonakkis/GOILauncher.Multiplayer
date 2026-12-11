@@ -38,8 +38,8 @@ namespace GOILauncher.Multiplayer.Tests.Client
 
             _networkClient.Sent.Count.Should().Be(2);
             _networkClient.Sent[0].Method.Should().Be(DeliveryMethod.Unreliable);
-            ((C2SPlayerStatePacket)_networkClient.Sent[0].Packet).Sequence.Should().Be(0u);
-            ((C2SPlayerStatePacket)_networkClient.Sent[1].Packet).Sequence.Should().Be(1u);
+            ((C2SPlayerStatePacket)_networkClient.Sent[0].Packet).Sequence.Should().Be(0);
+            ((C2SPlayerStatePacket)_networkClient.Sent[1].Packet).Sequence.Should().Be(1);
         }
 
         [Test]
@@ -80,6 +80,66 @@ namespace GOILauncher.Multiplayer.Tests.Client
             sync.Send(default(PlayerState));
 
             _networkClient.Sent.Should().BeEmpty();
+        }
+
+        [Test]
+        public void SendThrottle_SendsImmediatelyOnFirstSample_SuppressesMicroJitter_AndHeartbeatsEvery250ms()
+        {
+            var throttle = new PlayerStateSendThrottle(1f / 60f, 0.25f);
+            var baseState = new PlayerState
+            {
+                PlayerX = 10f,
+                PlayerY = 20f,
+                PlayerRotation = 30f,
+                HammerAngle = 45f,
+                HammerExtension = -0.5f
+            };
+            var jitterState = new PlayerState
+            {
+                PlayerX = 10.0004f,
+                PlayerY = 19.9997f,
+                PlayerRotation = 30.02f,
+                HammerAngle = 44.98f,
+                HammerExtension = -0.5003f
+            };
+
+            // 首次采样立即发
+            throttle.AdvanceSampleTick(1f / 60f).Should().BeTrue();
+            throttle.ShouldSend(baseState).Should().BeTrue();
+
+            // 接下来 14 帧（~0.233s）在死区内的微颤不发送
+            for (var i = 0; i < 14; i++)
+            {
+                throttle.AdvanceSampleTick(1f / 60f).Should().BeTrue();
+                throttle.ShouldSend(jitterState).Should().BeFalse();
+            }
+
+            // 第 15 帧到达 0.25s，触发保活发送
+            throttle.AdvanceSampleTick(1f / 60f).Should().BeTrue();
+            throttle.ShouldSend(jitterState).Should().BeTrue();
+
+            // 一旦真正移动，立刻在下一帧发送
+            var moved = baseState;
+            moved.HammerAngle = 46f;
+            throttle.AdvanceSampleTick(1f / 60f).Should().BeTrue();
+            throttle.ShouldSend(moved).Should().BeTrue();
+        }
+
+        [Test]
+        public void SendThrottle_ClampsHitchAccumulatorAndResetsCleanly()
+        {
+            var throttle = new PlayerStateSendThrottle(1f / 60f, 0.25f);
+            var state = new PlayerState { PlayerX = 1f, PlayerY = 2f };
+
+            // 卡顿 0.5s 后只触发一次采样，下一帧 8ms 不应连续突发补发
+            throttle.AdvanceSampleTick(0.5f).Should().BeTrue();
+            throttle.ShouldSend(state).Should().BeTrue();
+            throttle.AdvanceSampleTick(0.008f).Should().BeFalse();
+
+            // Reset 后即使姿态未变也立即发送
+            throttle.Reset();
+            throttle.AdvanceSampleTick(1f / 60f).Should().BeTrue();
+            throttle.ShouldSend(state).Should().BeTrue();
         }
     }
 }

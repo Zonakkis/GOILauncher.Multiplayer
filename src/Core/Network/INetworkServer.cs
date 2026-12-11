@@ -12,16 +12,21 @@ namespace GOILauncher.Multiplayer.Network
         void Stop();
         void Poll();
         void Send(int clientId, INetSerializable packet, DeliveryMethod method);
+        void Send<TPacket>(int clientId, TPacket packet, DeliveryMethod method) where TPacket : INetSerializable;
         void Multicast(IEnumerable<int> clientIds, INetSerializable packet, DeliveryMethod method);
+        void Multicast<TPacket>(IEnumerable<int> clientIds, TPacket packet, DeliveryMethod method) where TPacket : INetSerializable;
         void Broadcast(INetSerializable packet, DeliveryMethod method);
-        
+        void Broadcast<TPacket>(TPacket packet, DeliveryMethod method) where TPacket : INetSerializable;
+
         /// <summary>
         /// 指定 LiteNetLib 通道发送。通道号见
         /// <see cref="Core.Data.Constants.NetworkChannels"/>。
         /// </summary>
         void Send(int clientId, INetSerializable packet, byte channel, DeliveryMethod method);
+        void Send<TPacket>(int clientId, TPacket packet, byte channel, DeliveryMethod method) where TPacket : INetSerializable;
 
         void Multicast(IEnumerable<int> clientIds, INetSerializable packet, byte channel, DeliveryMethod method);
+        void Multicast<TPacket>(IEnumerable<int> clientIds, TPacket packet, byte channel, DeliveryMethod method) where TPacket : INetSerializable;
 
         /// <summary>
         /// Snapshot of per-peer traffic counters. Call on the Poll thread: the underlying

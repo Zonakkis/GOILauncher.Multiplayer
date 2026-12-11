@@ -86,10 +86,10 @@ namespace GOILauncher.Multiplayer.Tests.Server
 
             var relayed = (S2CPlayerStatePacket)_networkServer.Sent.Single().Packet;
             relayed.PlayerId.Should().Be(SenderId);
-            relayed.Sequence.Should().Be(7u);
+            relayed.Sequence.Should().Be(7);
         }
 
-        private void Relay(int senderId, uint sequence)
+        private void Relay(int senderId, ushort sequence)
         {
             _dispatcher.Receive(
                 new C2SPlayerStatePacket { MembershipId = (ulong)senderId + 1, Sequence = sequence, State = default(PlayerState) },

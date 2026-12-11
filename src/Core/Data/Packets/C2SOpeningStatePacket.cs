@@ -1,4 +1,5 @@
 using GOILauncher.Multiplayer.Core.Data.Models;
+using GOILauncher.Multiplayer.Core.Utils;
 using LiteNetLib.Utils;
 
 namespace GOILauncher.Multiplayer.Core.Data.Packets
@@ -10,13 +11,13 @@ namespace GOILauncher.Multiplayer.Core.Data.Packets
 
         public void Serialize(NetDataWriter writer)
         {
-            writer.Put(MembershipId);
+            writer.PutVarULong(MembershipId);
             writer.Put(State);
         }
 
         public void Deserialize(NetDataReader reader)
         {
-            MembershipId = reader.GetULong();
+            MembershipId = reader.GetVarULong();
             State = reader.Get<OpeningState>();
         }
     }

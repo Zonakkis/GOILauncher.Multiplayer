@@ -68,22 +68,31 @@ namespace GOILauncher.Multiplayer.Unity.Models
 
         public bool TryCaptureState(out PlayerState state)
         {
-            Transform slider;
-            Transform nestedHandle;
-            if (!TryGetStateTransforms(out slider, out nestedHandle))
+            RigGeometry rig;
+            if (!TryGetRigGeometry(out rig))
             {
                 state = default(PlayerState);
                 return false;
             }
 
+            var hammerAngle = rig.Slider.eulerAngles.z;
+            var sliderAnchorWorld = (Vector2)rig.Slider.position
+                + Rotate2D(hammerAngle, Scale2D(rig.Slider.lossyScale, rig.SliderAnchorOnSlider));
+            var handleRotZ = rig.HandleRb != null
+                ? rig.HandleRb.rotation
+                : hammerAngle + rig.SliderReferenceAngle;
+            var handleAnchorWorld = (Vector2)rig.Handle.position
+                + Rotate2D(handleRotZ, Scale2D(rig.Handle.lossyScale, rig.SliderAnchorOnHandle));
+            var axisDeg = (rig.SliderAttachedIsSlider ? hammerAngle : handleRotZ) + rig.SliderJointAngle;
+            var extension = Vector2.Dot(handleAnchorWorld - sliderAnchorWorld, AngleToUnitVector(axisDeg));
+
             state = new PlayerState
             {
-                PlayerPosition = FromVector3(transform.position),
-                PlayerRotation = transform.rotation.eulerAngles.z,
-                SliderPosition = FromVector3(slider.position),
-                SliderRotation = slider.rotation.eulerAngles.z,
-                HandlePosition = FromVector3(nestedHandle.position),
-                HandleRotation = FromQuaternion(nestedHandle.rotation)
+                PlayerX = transform.position.x,
+                PlayerY = transform.position.y,
+                PlayerRotation = transform.eulerAngles.z,
+                HammerAngle = hammerAngle,
+                HammerExtension = extension
             };
             return true;
         }
@@ -506,25 +515,6 @@ namespace GOILauncher.Multiplayer.Unity.Models
         private static float ClosestAngle(float referenceAngle, float targetAngle)
         {
             return referenceAngle + Mathf.DeltaAngle(referenceAngle, targetAngle);
-        }
-
-        private static Vector2 AngleToUnitVector(float degrees)
-        {
-            var rad = degrees * Mathf.Deg2Rad;
-            return new Vector2(Mathf.Cos(rad), Mathf.Sin(rad));
-        }
-
-        private static Vector2 Rotate2D(float degrees, Vector2 v)
-        {
-            var rad = degrees * Mathf.Deg2Rad;
-            var cos = Mathf.Cos(rad);
-            var sin = Mathf.Sin(rad);
-            return new Vector2(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
-        }
-
-        private static Vector2 Scale2D(Vector3 scale, Vector2 v)
-        {
-            return new Vector2(v.x * scale.x, v.y * scale.y);
         }
 
         private void HideRenderers(Saviour saviour)

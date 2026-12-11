@@ -36,7 +36,8 @@ namespace GOILauncher.Multiplayer.Tests.Data
             var reader = new NetDataReader(writer.CopyData());
             packet.Deserialize(reader);
 
-            writer.Length.Should().Be(12);
+            // 1B VarULong(42) + 4B float RemainingSeconds = 5B
+            writer.Length.Should().Be(5);
             packet.MembershipId.Should().Be(42);
             packet.State.RemainingSeconds.Should().Be(2.5f);
             reader.AvailableBytes.Should().Be(0);

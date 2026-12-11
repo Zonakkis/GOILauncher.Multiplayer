@@ -4,11 +4,13 @@
 
 ## 玩家姿态同步（`PlayerState`）
 
-同步三个对象的世界位置与世界旋转，采样和发送频率为 60 Hz，使用 `Unreliable` 投递：
+同步缸人 5 个物理自由度，采样和发送频率为 60 Hz，使用 `Unreliable` 投递：
 
-- `PlayerState.PlayerPosition` / `PlayerRotation` → `Player` 根对象
-- `PlayerState.SliderPosition` / `SliderRotation` → `Player/Hub/Slider`
-- `PlayerState.HandlePosition` / `HandleRotation` → `Player/Hub/Slider/Handle`
+- `PlayerState.PlayerX` / `PlayerY` / `PlayerRotation` → `Player` 根对象的 2D 世界位置（`Z = 0`）与 Z 轴旋转
+- `PlayerState.HammerAngle` → `Player/Hub/Slider` 的 Z 轴世界旋转
+- `PlayerState.HammerExtension` → `Player/Hub/Slider/Handle` 沿 `SliderJoint2D` 导轨轴线的标量位移
+
+收端 `RemotePlayer` 读取自身 prefab 关节锚点与 `Handle` 初始 `localRotation`（恒为 `(0, 90, 180)`）运动学重建 `Hub`（世界旋转锁 `0°`、保留原有 Z 供 `PoseControl` 样条景深使用）、`Slider` 与 `Handle`。
 
 ```text
 Mian LateUpdate (60 Hz)
@@ -22,19 +24,19 @@ Mian LateUpdate (60 Hz)
   -> RemotePlayer 首次直接定位，后续在约 1 个 60 Hz 周期内插值
 ```
 
-- **身份与代次**：`C2SPlayerStatePacket` 不携带玩家 ID，服务端以 `PacketSender.Id` 为准；上行带当前成员代次，下行带 `RoomPacketScope`，校验不通过时不写序号、不发事件。
-- **序号**：采用应用层 `uint` 环回比较，不使用跨玩家共享的 LiteNetLib `Sequenced` 通道。出站序号由 `ClientPlayerStateSync` 持有，跨换房、重开和场景切换连续递增，仅断线归零；入站按玩家记录最后序号，本地换房、该玩家离房或断线时清理。
+- **身份与代次**：`C2SPlayerStatePacket` 不携带玩家 ID，服务端以 `PacketSender.Id` 为准；上行带当前成员代次（`VarULong`），下行带 `RoomPacketScope`（两个 `VarULong`）与 `VarUInt` 编码的 `PlayerId`，校验不通过时不写序号、不发事件。
+- **序号**：采用应用层 16 位 `ushort` 环回比较（60 Hz 下约 18.2 分钟回绕一次，`SequenceNumber.IsNewer` 半程判新），不使用跨玩家共享的 LiteNetLib `Sequenced` 通道。出站序号由 `ClientPlayerStateSync` 持有，跨换房、重开和场景切换连续递增，仅断线归零；入站按玩家记录最后序号，本地换房、该玩家离房或断线时清理。
+- **静止降频与防突发**：`PlayerStateSynchronizer` 通过 `PlayerStateSendThrottle` 在姿态变化超出死区（位置 `1 mm`、角度 `0.05°`、伸缩 `1 mm`）时按 60 Hz 满速发送；静止时降频为 `0.25s`（4 Hz）保活；卡顿掉帧后钳制累计间隔避免突发补发；换房、断线、退出关卡或进入旁观时重置节流状态。
 - **模块与通道隔离**：
   - `PlayerService` 管身份与 `IsInGame`，`PlayerManager` 管 Unity 实例生命周期；纯 C# 同步模块实现 `Autofac.IStartable`，容器 `Build()` 时自动激活。
-  - 客户端与服务端各自持有独立的 `NetPacketProcessor`（`IClientPacketDispatcher` / `IServerPacketDispatcher`）与事件总线（`IClientEventBus` / `IServerEventBus`，Unity 游戏事件在客户端总线），同进程双角色运行互不串包；未订阅包记 `Warn` 后丢弃。
+  - 客户端与服务端各自持有独立的 `PacketDispatcher`（`IClientPacketDispatcher` / `IServerPacketDispatcher`，按 1 字节 `PacketType` 枚举定长数组分发）与事件总线（`IClientEventBus` / `IServerEventBus`，Unity 游戏事件在客户端总线），同进程双角色运行互不串包；未订阅、畸形或截断包记 `Warn` 后丢弃。
   - 包回调签名使用 Core 自有的 `PacketSender`（仅含 `int Id`），不暴露 LiteNetLib `NetPeer`。
-  - 远端实例创建前收到的状态包直接丢弃，实例就绪后由后续 60 Hz 状态包继续驱动。
+  - 远端实例创建前收到的状态包直接丢弃，实例就绪后由后续状态包继续驱动。
 
 ### 序列化
 
-- 各模型的线格式定义在自身的 `Serialize` / `Deserialize` 中，读侧统一使用 `reader.Get<T>()`。
-- `Put<T>` / `Get<T>` 约束 `INetSerializable`，`UnityVector3` / `UnityQuaternion` 等 struct 无装箱分配。
-- `PlayerState` 固定 3×3 + 3×2 = 15 个 float（60 字节），由 `PlayerStatePacketTests` 断言校验。
+- 全协议包头统一为 1 字节 `PacketType` 枚举（替代 8 字节类型名 FNV-1a 哈希），`INetworkClient` / `INetworkServer` 提供泛型 `Send<TPacket>` 重载并复用线程局部 `NetDataWriter` 直接写入 `NetPeer.Send(writer, ...)`，消除热路径 struct 装箱与临时数组分配。
+- 全协议 `MembershipId` 与 `RoomPacketScope` 统一使用 LEB128 `VarULong` 编码；`PlayerState` 固定 14 字节（`PlayerX` / `PlayerY` 各 `float32`、`PlayerRotation` / `HammerAngle` 各 `ushort` 量化至 `[0, 360°)`、`HammerExtension` 用 `short` 量化至 `[-4, +4] m`），由 `PlayerStatePacketTests` 断言校验。
 
 ## 皮肤同步
 

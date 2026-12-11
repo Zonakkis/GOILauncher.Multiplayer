@@ -100,8 +100,9 @@ namespace GOILauncher.Multiplayer.Tests.Rooms
                 }
             }
         }
-        [Test]
-        public void LegacyConnectionKey_IsRejectedBeforeAnyPlayerOrRoomMembershipIsCreated()
+        [TestCase("GOILauncher")]
+        [TestCase("GOILauncher.Rooms.v2")]
+        public void LegacyConnectionKey_IsRejectedBeforeAnyPlayerOrRoomMembershipIsCreated(string legacyKey)
         {
             NetManager socket;
             using (var host = BuildHost(out socket))
@@ -113,7 +114,7 @@ namespace GOILauncher.Multiplayer.Tests.Rooms
                 var legacy = new NetManager(listener);
                 try
                 {
-                    legacy.Start(); legacy.Connect("127.0.0.1", socket.LocalPort, "GOILauncher");
+                    legacy.Start(); legacy.Connect("127.0.0.1", socket.LocalPort, legacyKey);
                     WaitUntil(() => reason.HasValue, () => { server.Poll(); legacy.PollEvents(); });
                     reason.Should().Be(DisconnectReason.ConnectionRejected);
                     host.Resolve<S.IPlayerService>().Players.Should().BeEmpty();

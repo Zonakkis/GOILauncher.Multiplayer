@@ -35,6 +35,7 @@ namespace GOILauncher.Multiplayer.Unity.Models
 
         private PlayerState _fromState;
         private PlayerState _targetState;
+        private PlayerState _currentState;
         private float _interpolationElapsed;
         private bool _hasState;
 
@@ -99,16 +100,16 @@ namespace GOILauncher.Multiplayer.Unity.Models
         {
             if (!_hasState)
             {
-                ApplyDirect(state);
+                ApplyPose(state);
                 _fromState = state;
                 _targetState = state;
+                _currentState = state;
                 _interpolationElapsed = StateInterval;
                 _hasState = true;
                 return;
             }
 
-            PlayerState currentState;
-            _fromState = TryCaptureState(out currentState) ? currentState : _targetState;
+            _fromState = _currentState;
             _targetState = state;
             _interpolationElapsed = 0f;
         }
@@ -161,6 +162,7 @@ namespace GOILauncher.Multiplayer.Unity.Models
             base.Reset();
             _fromState = default(PlayerState);
             _targetState = default(PlayerState);
+            _currentState = default(PlayerState);
             _interpolationElapsed = 0f;
             _hasState = false;
         }
@@ -241,81 +243,56 @@ namespace GOILauncher.Multiplayer.Unity.Models
             return material;
         }
 
-        private bool TryCaptureState(out PlayerState state)
+        private void ApplyPose(PlayerState state)
         {
-            Transform slider;
-            Transform nestedHandle;
-            if (!TryGetStateTransforms(out slider, out nestedHandle))
-            {
-                state = default(PlayerState);
-                return false;
-            }
+            _currentState = state;
 
-            state = new PlayerState
-            {
-                PlayerPosition = FromVector3(transform.position),
-                PlayerRotation = transform.rotation.eulerAngles.z,
-                SliderPosition = FromVector3(slider.position),
-                SliderRotation = slider.rotation.eulerAngles.z,
-                HandlePosition = FromVector3(nestedHandle.position),
-                HandleRotation = FromQuaternion(nestedHandle.rotation)
-            };
-            return true;
-        }
-
-        private void ApplyDirect(PlayerState state)
-        {
-            Transform slider;
-            Transform nestedHandle;
-            if (!TryGetStateTransforms(out slider, out nestedHandle))
+            RigGeometry rig;
+            if (!TryGetRigGeometry(out rig))
             {
                 return;
             }
 
-            transform.position = ToVector3(state.PlayerPosition);
-            transform.rotation = ToQuaternion(state.PlayerRotation);
-            slider.position = ToVector3(state.SliderPosition);
-            slider.rotation = ToQuaternion(state.SliderRotation);
-            nestedHandle.position = ToVector3(state.HandlePosition);
-            nestedHandle.rotation = ToQuaternion(state.HandleRotation);
+            var currentHubZ = rig.Hub.position.z;
+
+            var playerPos = new Vector2(state.PlayerX, state.PlayerY);
+            transform.position = new Vector3(playerPos.x, playerPos.y, 0f);
+            transform.rotation = Quaternion.Euler(0f, 0f, state.PlayerRotation);
+
+            var hubAnchorWorld = playerPos
+                + Rotate2D(state.PlayerRotation, Scale2D(transform.lossyScale, rig.HubAnchorOnPlayer));
+            var hubPos = hubAnchorWorld - Scale2D(rig.Hub.lossyScale, rig.HubAnchorOnHub);
+            rig.Hub.position = new Vector3(hubPos.x, hubPos.y, currentHubZ);
+            rig.Hub.rotation = Quaternion.identity;
+
+            var hingeAnchorWorld = hubPos + Scale2D(rig.Hub.lossyScale, rig.HingeAnchorOnHub);
+            var sliderPos = hingeAnchorWorld
+                - Rotate2D(state.HammerAngle, Scale2D(rig.Slider.lossyScale, rig.HingeAnchorOnSlider));
+            rig.Slider.position = new Vector3(sliderPos.x, sliderPos.y, currentHubZ);
+            rig.Slider.rotation = Quaternion.Euler(0f, 0f, state.HammerAngle);
+
+            var sliderAnchorWorld = sliderPos
+                + Rotate2D(state.HammerAngle, Scale2D(rig.Slider.lossyScale, rig.SliderAnchorOnSlider));
+            var handleRotZ = state.HammerAngle + rig.SliderReferenceAngle;
+            var axisDeg = (rig.SliderAttachedIsSlider ? state.HammerAngle : handleRotZ) + rig.SliderJointAngle;
+            var handleAnchorWorld = sliderAnchorWorld + AngleToUnitVector(axisDeg) * state.HammerExtension;
+            var handlePos = handleAnchorWorld
+                - Rotate2D(handleRotZ, Scale2D(rig.Handle.lossyScale, rig.SliderAnchorOnHandle));
+            rig.Handle.position = new Vector3(handlePos.x, handlePos.y, currentHubZ);
+            rig.Handle.localRotation = rig.InitialHandleLocalRotation;
         }
 
         private void ApplyInterpolated(PlayerState from, PlayerState to, float t)
         {
-            Transform slider;
-            Transform nestedHandle;
-            if (!TryGetStateTransforms(out slider, out nestedHandle))
+            var interpolated = new PlayerState
             {
-                return;
-            }
-
-            transform.position = Vector3.Lerp(
-                ToVector3(from.PlayerPosition), ToVector3(to.PlayerPosition), t);
-            transform.rotation = Quaternion.Slerp(
-                ToQuaternion(from.PlayerRotation), ToQuaternion(to.PlayerRotation), t);
-            slider.position = Vector3.Lerp(
-                ToVector3(from.SliderPosition), ToVector3(to.SliderPosition), t);
-            slider.rotation = Quaternion.Slerp(
-                ToQuaternion(from.SliderRotation), ToQuaternion(to.SliderRotation), t);
-            nestedHandle.position = Vector3.Lerp(
-                ToVector3(from.HandlePosition), ToVector3(to.HandlePosition), t);
-            nestedHandle.rotation = Quaternion.Slerp(
-                ToQuaternion(from.HandleRotation), ToQuaternion(to.HandleRotation), t);
-        }
-
-        private static Vector3 ToVector3(UnityVector3 value)
-        {
-            return new Vector3(value.X, value.Y, value.Z);
-        }
-
-        private static Quaternion ToQuaternion(float value)
-        {
-            return Quaternion.Euler(0, 0 , value);
-        }
-
-        private static Quaternion ToQuaternion(UnityQuaternion value)
-        {
-            return new Quaternion(value.X, value.Y, value.Z, value.W);
+                PlayerX = Mathf.Lerp(from.PlayerX, to.PlayerX, t),
+                PlayerY = Mathf.Lerp(from.PlayerY, to.PlayerY, t),
+                PlayerRotation = Mathf.LerpAngle(from.PlayerRotation, to.PlayerRotation, t),
+                HammerAngle = Mathf.LerpAngle(from.HammerAngle, to.HammerAngle, t),
+                HammerExtension = Mathf.Lerp(from.HammerExtension, to.HammerExtension, t)
+            };
+            ApplyPose(interpolated);
         }
 
         public void OnGUI()

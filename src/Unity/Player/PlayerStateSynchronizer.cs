@@ -14,44 +14,42 @@ namespace GOILauncher.Multiplayer.Unity.Player
     /// </summary>
     public class PlayerStateSynchronizer : MonoBehaviour
     {
-        private const float StateInterval = 1f / 60f;
-
         public ClientPlayerStateSync StateSync { get; set; }
         public IClientEventBus EventBus { get; set; }
         public IGameManager GameManager { get; set; }
         public IPlayerManager PlayerManager { get; set; }
 
-        private float _elapsed;
+        private readonly PlayerStateSendThrottle _sendThrottle = new PlayerStateSendThrottle();
 
         public void Init()
         {
             EventBus.Subscribe<PlayerStateReceivedEvent>(OnPlayerStateReceived);
+            EventBus.Subscribe<RoomMembershipChangedEvent>(_ => _sendThrottle.Reset());
+            EventBus.Subscribe<ServerDisconnectedEvent>(_ => _sendThrottle.Reset());
         }
 
         public void LateUpdate()
         {
-            if (!GameManager.IsInGame || !StateSync.IsConnected)
+            if (!GameManager.IsInGame || !StateSync.CanSend)
             {
-                _elapsed = 0f;
+                _sendThrottle.Reset();
                 return;
             }
 
             var localPlayer = PlayerManager.LocalPlayer;
             if (localPlayer == null || localPlayer.IsFrozenForSpectating)
             {
-                _elapsed = 0f;
+                _sendThrottle.Reset();
                 return;
             }
 
-            _elapsed += Time.deltaTime;
-            if (_elapsed < StateInterval)
+            if (!_sendThrottle.AdvanceSampleTick(Time.deltaTime))
             {
                 return;
             }
 
-            _elapsed -= StateInterval;
             PlayerState state;
-            if (localPlayer.TryCaptureState(out state))
+            if (localPlayer.TryCaptureState(out state) && _sendThrottle.ShouldSend(state))
             {
                 StateSync.Send(state);
             }

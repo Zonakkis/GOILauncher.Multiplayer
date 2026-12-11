@@ -92,8 +92,8 @@ Player
 
 ## 状态同步与远端可见性
 
-- `LocalPlayer` 挂在 `Player` 根上，采样 `Player`、`Player/Hub/Slider`、`Player/Hub/Slider/Handle` 的世界位置与世界旋转。
-- 这三个对象只绕 Z 轴旋转，世界旋转的 `X`、`Y` 恒为 `0`，线上只传 `(z, w)`，收端补全 `(0, 0, z, w)`。如果未来同步绕 X/Y 轴旋转的对象，需先调整 `UnityQuaternion` 序列化。
+- `LocalPlayer` 挂在 `Player` 根上，采样缸人 5 自由度（`Player` 的 XY 与 Z 旋转、`Hub/Slider` 的 Z 旋转、以及 `Hub/Slider/Handle` 沿 `SliderJoint2D` 导轨轴线的标量伸缩）；`Handle` 相对 `Slider` 的 `localRotation` 恒为 prefab 固定值 `(0, 90, 180)`，由 `RemotePlayer` 直接保留，无需在线上传输四元数。
+- `Player.position.z` 恒为 `0`，`Hub / Slider / Handle / Tip` 共用由 `PoseControl.LateUpdate` 按样条深度写入的 `Z`；`RemotePlayer` 重建位姿时只更新 XY 并保留 `Hub` 原有 Z。
 - `PlayerStateSynchronizer` 挂在 `MultiplayerCore` 子对象上，在 `LateUpdate` 以 60 Hz 采样并在 `Mian` 且连接有效时发送。
 - `RemotePlayer` 首包直接定位，后续在约一个 60 Hz 周期内插值；`LateUpdate` 先更新插值再判定可见性。
 - 视野裁剪由静态纯数学方法 `CameraVisibility.IsWithinView` 完成（不调用 `Camera` ECall）：按正交相机视野外扩，左、右、下外扩 `GameConstants.PlayerWidth`，上边外扩 `GameConstants.PlayerHeight`（下边按宽度计算，已有单测覆盖）。

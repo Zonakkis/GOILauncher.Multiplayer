@@ -23,10 +23,12 @@ namespace GOILauncher.Multiplayer.Client.Synchronization
         private readonly IPlayerService _players;
         private readonly IClientPacketDispatcher _dispatcher;
         private readonly IClientEventBus _eventBus;
-        private readonly Dictionary<int, uint> _lastReceivedSequences = new Dictionary<int, uint>();
-        private uint _nextSequence;
+        private readonly Dictionary<int, ushort> _lastReceivedSequences = new Dictionary<int, ushort>();
+        private ushort _nextSequence;
 
         public bool IsConnected => _networkClient.IsConnected;
+        public bool CanSend => _networkClient.IsConnected && _players.LocalMembershipId != 0
+            && _players.LocalPlayer != null && _players.LocalPlayer.IsPlaying;
 
         public ClientPlayerStateSync(INetworkClient networkClient,
             IClientPacketDispatcher dispatcher,
@@ -60,14 +62,14 @@ namespace GOILauncher.Multiplayer.Client.Synchronization
                 Sequence = _nextSequence,
                 State = state
             };
-            _nextSequence = unchecked(_nextSequence + 1);
+            _nextSequence = unchecked((ushort)(_nextSequence + 1));
             _networkClient.Send(packet, DeliveryMethod.Unreliable);
         }
 
         private void OnPlayerStateReceived(S2CPlayerStatePacket packet, PacketSender _)
         {
             if (!_players.AcceptsRemote(packet.PlayerId, packet.Scope)) return;
-            uint lastSequence;
+            ushort lastSequence;
             if (_lastReceivedSequences.TryGetValue(packet.PlayerId, out lastSequence) &&
                 !SequenceNumber.IsNewer(packet.Sequence, lastSequence))
             {

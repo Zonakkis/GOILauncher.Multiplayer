@@ -1,3 +1,4 @@
+using GOILauncher.Multiplayer.Core.Utils;
 using LiteNetLib.Utils;
 
 namespace GOILauncher.Multiplayer.Core.Data.Models
@@ -12,12 +13,12 @@ namespace GOILauncher.Multiplayer.Core.Data.Models
         public void Serialize(NetDataWriter writer)
         {
             writer.Put(Player.Id); writer.Put(Player.Name); writer.Put((byte)Player.Platform);
-            writer.Put((byte)Player.Status); writer.Put(MembershipId);
+            writer.Put((byte)Player.Status); writer.PutVarULong(MembershipId);
         }
         public void Deserialize(NetDataReader reader)
         {
             Player = new PlayerInfo(reader.GetInt(), reader.GetString(), (Platform)reader.GetByte(), (PlayerStatus)reader.GetByte());
-            MembershipId = reader.GetULong();
+            MembershipId = reader.GetVarULong();
         }
     }
 
@@ -29,8 +30,8 @@ namespace GOILauncher.Multiplayer.Core.Data.Models
         public RoomPacketScope(ulong recipientMembershipId, ulong playerMembershipId)
         { RecipientMembershipId = recipientMembershipId; PlayerMembershipId = playerMembershipId; }
         public void Serialize(NetDataWriter writer)
-        { writer.Put(RecipientMembershipId); writer.Put(PlayerMembershipId); }
+        { writer.PutVarULong(RecipientMembershipId); writer.PutVarULong(PlayerMembershipId); }
         public void Deserialize(NetDataReader reader)
-        { RecipientMembershipId = reader.GetULong(); PlayerMembershipId = reader.GetULong(); }
+        { RecipientMembershipId = reader.GetVarULong(); PlayerMembershipId = reader.GetVarULong(); }
     }
 }

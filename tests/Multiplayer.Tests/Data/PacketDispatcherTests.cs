@@ -1,28 +1,38 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using FluentAssertions;
 using GOILauncher.Multiplayer.Core.Data;
+using GOILauncher.Multiplayer.Core.Data.Packets;
+using GOILauncher.Multiplayer.Network;
 using LiteNetLib.Utils;
 using NUnit.Framework;
-using System.Reflection;
 
 namespace GOILauncher.Multiplayer.Tests.Data
 {
     [TestFixture]
     public class PacketDispatcherTests
     {
-        private NetPacketProcessor _processor;
+        private const PacketType TestStructPacketType = (PacketType)240;
+        private const PacketType TestClassPacketType = (PacketType)241;
+
         private ClientPacketDispatcher _dispatcher;
-        private NetDataWriter _writer;
+
+        [OneTimeSetUp]
+        public void OneTimeSetup()
+        {
+            PacketRegistry.RegisterForTests<TestStructPacket>(TestStructPacketType);
+            PacketRegistry.RegisterForTests<TestClassPacket>(TestClassPacketType);
+        }
 
         [SetUp]
         public void Setup()
         {
-            _processor = new NetPacketProcessor();
-            _dispatcher = new ClientPacketDispatcher(_processor, null);
-            _writer = new NetDataWriter();
+            _dispatcher = new ClientPacketDispatcher(null);
         }
 
         [Test]
-        public void RegisterStruct_And_Dispatch_CallsAction_WithCorrectData()
+        public void RegisterStruct_And_Dispatch_CallsAction_WithSingleByteHeader()
         {
             var called = false;
             TestStructPacket receivedPacket = default;
@@ -33,18 +43,18 @@ namespace GOILauncher.Multiplayer.Tests.Data
                 receivedPacket = packet;
             });
 
-            var sendPacket = new TestStructPacket { Value = 42 };
-            _processor.WriteNetSerializable(_writer, sendPacket);
+            var bytes = NetSerializablePacketWriter.Write(new TestStructPacket { Value = 42 });
+            bytes.Length.Should().Be(1 + sizeof(int));
+            bytes[0].Should().Be((byte)TestStructPacketType);
 
-            var reader = new NetDataReader(_writer.CopyData());
-            _dispatcher.Dispatch(default, reader);
+            _dispatcher.Dispatch(new PacketSender(7), new NetDataReader(bytes));
 
             called.Should().BeTrue();
             receivedPacket.Value.Should().Be(42);
         }
 
         [Test]
-        public void RuntimeNetSerializableWriter_WithInterfaceTypedPacket_WritesConcretePacketId()
+        public void RuntimeNetSerializableWriter_WithInterfaceTypedPacket_WritesConcretePacketType()
         {
             var called = false;
             TestStructPacket receivedPacket = default;
@@ -56,10 +66,9 @@ namespace GOILauncher.Multiplayer.Tests.Data
             });
 
             INetSerializable sendPacket = new TestStructPacket { Value = 42 };
-            var bytes = WriteNetSerializableWithRuntimeType(sendPacket);
+            var bytes = NetSerializablePacketWriter.Write(sendPacket);
 
-            var reader = new NetDataReader(bytes);
-            _dispatcher.Dispatch(default, reader);
+            _dispatcher.Dispatch(default, new NetDataReader(bytes));
 
             called.Should().BeTrue();
             receivedPacket.Value.Should().Be(42);
@@ -77,15 +86,45 @@ namespace GOILauncher.Multiplayer.Tests.Data
                 receivedPacket = packet;
             });
 
-            var sendPacket = new TestClassPacket { Message = "Hello World" };
-            _processor.WriteNetSerializable(_writer, sendPacket);
+            var bytes = NetSerializablePacketWriter.Write(new TestClassPacket { Message = "Hello World" });
 
-            var reader = new NetDataReader(_writer.CopyData());
-            _dispatcher.Dispatch(default, reader);
+            _dispatcher.Dispatch(default, new NetDataReader(bytes));
 
             called.Should().BeTrue();
             receivedPacket.Should().NotBeNull();
             receivedPacket.Message.Should().Be("Hello World");
+        }
+
+        [Test]
+        public void Dispatch_DiscardsUnhandledOrTruncatedPacketWithoutThrowing()
+        {
+            _dispatcher.RegisterStruct<TestStructPacket>((_, __) => { });
+
+            Action unhandled = () => _dispatcher.Dispatch(default, new NetDataReader(new byte[] { 250, 1, 2, 3 }));
+            Action truncated = () => _dispatcher.Dispatch(default, new NetDataReader(new byte[] { (byte)TestStructPacketType, 1 }));
+
+            unhandled.Should().NotThrow();
+            truncated.Should().NotThrow();
+        }
+
+        [Test]
+        public void PacketRegistry_CoversAllProtocolPacketsWithUniquePacketTypes()
+        {
+            var packetTypes = typeof(C2SPlayerStatePacket).Assembly
+                .GetTypes()
+                .Where(t => t.Namespace == typeof(C2SPlayerStatePacket).Namespace
+                    && typeof(INetSerializable).IsAssignableFrom(t)
+                    && !t.IsInterface && !t.IsAbstract)
+                .ToList();
+
+            packetTypes.Should().NotBeEmpty();
+
+            var seen = new HashSet<PacketType>();
+            foreach (var type in packetTypes)
+            {
+                var id = PacketRegistry.GetId(type);
+                seen.Add(id).Should().BeTrue("packet type {0} should map to a unique PacketType", type.Name);
+            }
         }
 
         public struct TestStructPacket : INetSerializable
@@ -116,13 +155,6 @@ namespace GOILauncher.Multiplayer.Tests.Data
             {
                 Message = reader.GetString();
             }
-        }
-
-        private static byte[] WriteNetSerializableWithRuntimeType(INetSerializable packet)
-        {
-            var writerType = typeof(PacketDispatcher).Assembly.GetType("GOILauncher.Multiplayer.Network.NetSerializablePacketWriter");
-            var write = writerType.GetMethod("Write", BindingFlags.Public | BindingFlags.Static);
-            return (byte[])write.Invoke(null, new object[] { packet });
         }
     }
 }

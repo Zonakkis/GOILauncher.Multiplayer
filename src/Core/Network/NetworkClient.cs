@@ -61,12 +61,27 @@ namespace GOILauncher.Multiplayer.Network
             Send(packet, NetworkChannels.Default, method);
         }
 
+        public void Send<TPacket>(TPacket packet, DeliveryMethod method)
+            where TPacket : INetSerializable
+        {
+            Send(packet, NetworkChannels.Default, method);
+        }
+
         public void Send(INetSerializable packet, byte channel, DeliveryMethod method)
         {
             if (!IsConnected) return;
 
-            var bytes = NetSerializablePacketWriter.Write(packet);
-            _server.Send(bytes, channel, method);
+            var writer = NetSerializablePacketWriter.WriteToShared(packet);
+            _server.Send(writer, channel, method);
+        }
+
+        public void Send<TPacket>(TPacket packet, byte channel, DeliveryMethod method)
+            where TPacket : INetSerializable
+        {
+            if (!IsConnected) return;
+
+            var writer = NetSerializablePacketWriter.WriteToShared(packet);
+            _server.Send(writer, channel, method);
         }
     }
 }

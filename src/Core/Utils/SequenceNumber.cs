@@ -2,15 +2,16 @@ namespace GOILauncher.Multiplayer.Core.Utils
 {
     public static class SequenceNumber
     {
-        private const uint HalfRange = 0x80000000u;
+        private const ushort HalfRange = 0x8000;
 
         /// <summary>
-        /// Compares uint sequence numbers while allowing the counter to wrap around.
-        /// The exact half-range distance is treated as ambiguous and rejected.
+        /// Compares 16-bit sequence numbers while allowing the counter to wrap around
+        /// (~18.2 minutes at 60 Hz). The exact half-range distance is treated as ambiguous
+        /// and rejected.
         /// </summary>
-        public static bool IsNewer(uint candidate, uint current)
+        public static bool IsNewer(ushort candidate, ushort current)
         {
-            var distance = unchecked(candidate - current);
+            var distance = unchecked((ushort)(candidate - current));
             return distance != 0 && distance < HalfRange;
         }
     }

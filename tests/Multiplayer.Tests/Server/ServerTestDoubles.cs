@@ -40,12 +40,30 @@ namespace GOILauncher.Multiplayer.Tests.Server
             Send(clientId, packet, NetworkChannels.Default, method);
         }
 
+        public void Send<TPacket>(int clientId, TPacket packet, DeliveryMethod method)
+            where TPacket : INetSerializable
+        {
+            Send(clientId, packet, NetworkChannels.Default, method);
+        }
+
         public void Send(int clientId, INetSerializable packet, byte channel, DeliveryMethod method)
         {
             Sent.Add(new SentPacket(clientId, packet, channel, method));
         }
 
+        public void Send<TPacket>(int clientId, TPacket packet, byte channel, DeliveryMethod method)
+            where TPacket : INetSerializable
+        {
+            Sent.Add(new SentPacket(clientId, packet, channel, method));
+        }
+
         public void Multicast(IEnumerable<int> clientIds, INetSerializable packet, DeliveryMethod method)
+        {
+            Multicast(clientIds, packet, NetworkChannels.Default, method);
+        }
+
+        public void Multicast<TPacket>(IEnumerable<int> clientIds, TPacket packet, DeliveryMethod method)
+            where TPacket : INetSerializable
         {
             Multicast(clientIds, packet, NetworkChannels.Default, method);
         }
@@ -58,7 +76,22 @@ namespace GOILauncher.Multiplayer.Tests.Server
             }
         }
 
+        public void Multicast<TPacket>(IEnumerable<int> clientIds, TPacket packet, byte channel, DeliveryMethod method)
+            where TPacket : INetSerializable
+        {
+            foreach (var clientId in clientIds)
+            {
+                Send(clientId, packet, channel, method);
+            }
+        }
+
         public void Broadcast(INetSerializable packet, DeliveryMethod method)
+        {
+            throw new NotSupportedException("Broadcast is not exercised by these tests.");
+        }
+
+        public void Broadcast<TPacket>(TPacket packet, DeliveryMethod method)
+            where TPacket : INetSerializable
         {
             throw new NotSupportedException("Broadcast is not exercised by these tests.");
         }
