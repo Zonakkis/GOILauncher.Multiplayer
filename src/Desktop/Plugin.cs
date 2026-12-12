@@ -1,3 +1,4 @@
+using System.IO;
 using System.Reflection;
 using BepInEx;
 using BepInEx.Logging;
@@ -7,6 +8,7 @@ using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.UI;
 using GOILauncher.Multiplayer.UI.Config;
 using GOILauncher.Multiplayer.Unity;
+using GOILauncher.Multiplayer.Updating;
 using HarmonyLib;
 using NLog.Targets;
 using UnityEngine;
@@ -22,6 +24,7 @@ public class Plugin : BaseUnityPlugin
     private Harmony _harmony;
     private MultiplayerSettings _settings;
     private Target _logTarget;
+    private DesktopUpdateService _updateService;
     private MultiplayerCore _core;
 
     private Signal<UiTheme> _theme;
@@ -36,6 +39,7 @@ public class Plugin : BaseUnityPlugin
     private bool _savedCursorVisible = true;
     private int _escapeConsumedFrame = -1;
     private bool _pendingInitialLoad;
+    private bool _hasAutoCheckedOnFirstOpen;
 
     private void Awake()
     {
@@ -49,8 +53,9 @@ public class Plugin : BaseUnityPlugin
         _settings = new MultiplayerSettings(Config);
         _logTarget = new BepInExTarget(Logger);
         _theme = Signal.Of(MultiplayerOverlay.ResolveTheme(_settings.Theme));
+        _updateService = CreateUpdateService();
 
-        _multiplayerOverlay = new MultiplayerOverlay(_settings, _theme);
+        _multiplayerOverlay = new MultiplayerOverlay(_settings, _updateService, _theme);
         _chatHudOverlay = new ChatHudOverlay(_theme, () => _multiplayerOverlay != null && _multiplayerOverlay.BlocksGameplayShortcuts);
         _playerListOverlay = new PlayerListOverlay(_theme);
         _spectatorHudOverlay = new SpectatorHudOverlay(_theme);
@@ -95,6 +100,13 @@ public class Plugin : BaseUnityPlugin
         {
             _chatHudOverlay?.ExitActiveMode();
             _playerListOverlay?.SetVisible(false);
+
+            if (!_hasAutoCheckedOnFirstOpen)
+            {
+                _hasAutoCheckedOnFirstOpen = true;
+                if (_settings.AutoCheckUpdates)
+                    _updateService?.CheckForUpdates(userInitiated: false);
+            }
         }
 
         ApplyCursorState();
@@ -158,6 +170,8 @@ public class Plugin : BaseUnityPlugin
             SyncLoadedState();
             ApplyCursorState();
         }
+
+        _updateService?.Tick();
 
         // F2 不看联机加没加载：关着也能打开设置页重新启用。
         if (Input.GetKeyDown(KeyCode.F2))
@@ -253,6 +267,7 @@ public class Plugin : BaseUnityPlugin
     private void OnDestroy()
     {
         _pendingInitialLoad = false;
+        _hasAutoCheckedOnFirstOpen = false;
         RestoreCursorState();
         ApplyCursorPhysicsState(false);
 
@@ -272,11 +287,36 @@ public class Plugin : BaseUnityPlugin
         _chatHudOverlay?.Dispose();
         _playerListOverlay?.Dispose();
         _spectatorHudOverlay?.Dispose();
+        _updateService?.Dispose();
+        _updateService = null;
 
         _harmony?.UnpatchSelf();
         _harmony = null;
         if (_instance == this)
             _instance = null;
+    }
+
+    private DesktopUpdateService CreateUpdateService()
+    {
+        string pluginDir = Path.GetDirectoryName(Info.Location);
+        if (string.IsNullOrWhiteSpace(pluginDir))
+            pluginDir = Path.Combine(Paths.PluginPath, "GOILauncher.Multiplayer");
+
+        DesktopUpdateOptions options = new()
+        {
+            CurrentVersion = MyPluginInfo.PLUGIN_VERSION,
+            BepInExCachePath = Paths.CachePath,
+            BepInExPatcherPath = Paths.PatcherPluginPath,
+            PluginInstallDir = pluginDir,
+            GetMirrorPrefix = () => _settings.UpdateMirrorPrefix,
+            GetCustomFeedUrl = () => _settings.UpdateFeedUrl,
+            LogInfo = msg => Logger?.LogInfo("[Updater] " + msg),
+            LogWarning = msg => Logger?.LogWarning("[Updater] " + msg),
+        };
+
+        return new DesktopUpdateService(
+            options,
+            new UnityUpdateHttpClient($"{MyPluginInfo.PLUGIN_NAME}/{MyPluginInfo.PLUGIN_VERSION}"));
     }
 
     private void PatchGameMenuEscape()

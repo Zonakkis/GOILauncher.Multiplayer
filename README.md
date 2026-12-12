@@ -82,11 +82,12 @@ docker run -d \
 
 特别感谢以下开源项目：
 
+- [Autofac](https://github.com/autofac/Autofac) - 依赖注入库
 - [NLog](https://github.com/NLog/NLog) - 兼容性极好的日志库
 - [LiteNetLib](https://github.com/RevenantX/LiteNetLib) - 轻量可靠的 UDP 库
-- [Oxide.GettingOverItMP](https://github.com/Skippeh/Oxide.GettingOverItMP) - 最流行的 GOI 联机 MOD，部分功能参考了该 MOD
-- [BepInEx](https://github.com/BepInEx/BepInEx) - 桌面端Mod宿主
-- [MGC Modpack](https://github.com/aWinHimOP/GettingOverIt-MGCModpack) - 安卓端Mod宿主
+- [Oxide.GettingOverItMP](https://github.com/Skippeh/Oxide.GettingOverItMP) - 经典 GOI 联机 MOD，部分功能参考了该项目
+- [BepInEx](https://github.com/BepInEx/BepInEx) - 桌面端Mod框架
+- [MGC Modpack](https://github.com/aWinHimOP/GettingOverIt-MGCModpack) - 安卓端Mod框架
 
 ## 开源协议
 

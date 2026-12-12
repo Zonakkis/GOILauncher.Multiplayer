@@ -6,13 +6,14 @@ using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.UI.Config;
 using GOILauncher.Multiplayer.UI.Pages;
 using GOILauncher.Multiplayer.Unity;
+using GOILauncher.Multiplayer.Updating;
 using UnityEngine;
 using static FluentUGUI.UI;
 
 namespace GOILauncher.Multiplayer.UI;
 
 /// <summary>
-/// 桌面端联机主浮窗（按 F2 开关）：居中圆角面板 + 左侧导航栏 + 客户端/服务端/设置页 + 居中房间模态弹窗 + 底部 Toast。
+/// 桌面端联机主浮窗（按 F2 开关）：居中圆角面板 + 左侧导航栏 + 客户端/服务端/设置/关于页 + 居中房间模态弹窗 + 底部 Toast。
 /// </summary>
 internal sealed class MultiplayerOverlay : IDisposable
 {
@@ -23,10 +24,12 @@ internal sealed class MultiplayerOverlay : IDisposable
     {
         Client,
         Server,
-        Settings
+        Settings,
+        About
     }
 
     private readonly Signal<UiTheme> _theme;
+    private readonly DesktopUpdateService _updateService;
     private readonly Signal<NavTab> _activeTab = Signal.Of(NavTab.Client);
     private readonly Signal<bool> _loaded = Signal.Of(false);
     private readonly Signal<bool> _showServerTab = Signal.Of(!MultiplayerSettings.DefaultHideServerPage);
@@ -37,6 +40,7 @@ internal sealed class MultiplayerOverlay : IDisposable
     private readonly ClientPage _clientPage;
     private readonly ServerPage _serverPage;
     private readonly SettingsPage _settingsPage;
+    private readonly AboutPage _aboutPage;
 
     private UiRoot _root;
     private float _toastRemaining;
@@ -60,13 +64,15 @@ internal sealed class MultiplayerOverlay : IDisposable
 
     public event Action<bool> VisibilityChanged;
 
-    public MultiplayerOverlay(MultiplayerSettings settings, Signal<UiTheme> theme)
+    public MultiplayerOverlay(MultiplayerSettings settings, DesktopUpdateService updateService, Signal<UiTheme> theme)
     {
+        _updateService = updateService ?? throw new ArgumentNullException(nameof(updateService));
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
         _roomDialog = new RoomDialogOverlay();
         _clientPage = new ClientPage(settings, ShowToast, _roomDialog, _theme);
         _serverPage = new ServerPage(settings, ShowToast, _theme);
         _settingsPage = new SettingsPage(settings, _theme);
+        _aboutPage = new AboutPage(updateService, _theme, ShowToast);
         _showServerTab.Value = !settings.HideServerPage;
     }
 
@@ -268,6 +274,7 @@ internal sealed class MultiplayerOverlay : IDisposable
                 BuildNavButton(NavTab.Client, "客户端"),
                 BuildNavButton(NavTab.Server, "服务端").Visible(_showServerTab),
                 BuildNavButton(NavTab.Settings, "设置"),
+                BuildNavButton(NavTab.About, "关于", _updateService.HasUpdateAttention),
                 Spacer(),
                 Divider(),
                 Gap(4f),
@@ -282,19 +289,38 @@ internal sealed class MultiplayerOverlay : IDisposable
             .Width(220f);
     }
 
-    private UiNode BuildNavButton(NavTab tab, string label)
+    private UiNode BuildNavButton(NavTab tab, string label, ISignal<bool> badgeVisible = null)
     {
         Computed<Color> bg = Signal.Combine(_activeTab, _theme, (active, t) =>
             active == tab ? t.Primary : t.NavIdleBg);
         Computed<Color> fg = Signal.Combine(_activeTab, _theme, (active, t) =>
             active == tab ? t.TextOnPrimary : t.TextSecondary);
 
-        return Button(label, () => SwitchTab(tab))
+        if (badgeVisible == null)
+        {
+            return Button(label, () => SwitchTab(tab))
+                .Name("Nav_" + tab)
+                .Bg(bg)
+                .TextColor(fg)
+                .Radius(10f)
+                .LabelAlign(TextAnchor.MiddleLeft)
+                .Padding(Insets.Symmetric(14f, 6f))
+                .Height(40f);
+        }
+
+        Computed<Color> dotColor = Signal.Combine(_activeTab, _theme, (active, t) =>
+            active == tab ? t.TextOnPrimary : t.StatusWarning);
+
+        return Button(
+                Row(spacing: 8f, crossAlign: CrossAxisAlign.Center, children:
+                [
+                    Label(label).Color(fg).Flex(1),
+                    Card().Bg(dotColor).Radius(4f).Size(8f, 8f).Visible(Val<bool>.From(badgeVisible)),
+                ]),
+                () => SwitchTab(tab))
             .Name("Nav_" + tab)
             .Bg(bg)
-            .TextColor(fg)
             .Radius(10f)
-            .LabelAlign(TextAnchor.MiddleLeft)
             .Padding(Insets.Symmetric(14f, 6f))
             .Height(40f);
     }
@@ -305,7 +331,8 @@ internal sealed class MultiplayerOverlay : IDisposable
         {
             NavTab.Client => "客户端",
             NavTab.Server => "服务端",
-            _ => "设置"
+            NavTab.Settings => "设置",
+            _ => "关于"
         });
 
         return Column(
@@ -327,6 +354,7 @@ internal sealed class MultiplayerOverlay : IDisposable
                     Show(_activeTab.Select(t => t == NavTab.Client), () => _clientPage.Build()),
                     Show(_activeTab.Select(t => t == NavTab.Server), () => _serverPage.Build()),
                     Show(_activeTab.Select(t => t == NavTab.Settings), () => _settingsPage.Build()),
+                    Show(_activeTab.Select(t => t == NavTab.About), () => _aboutPage.Build()),
                 ]).Flex(1),
             ]).Flex(1);
     }

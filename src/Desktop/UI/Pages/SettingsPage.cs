@@ -9,7 +9,7 @@ using static FluentUGUI.UI;
 namespace GOILauncher.Multiplayer.UI.Pages;
 
 /// <summary>
-/// 设置页：仅保留「常规」设置项（联机总开关、隐藏服务端页面、界面主题）。
+/// 设置页：仅保留「常规」设置项（联机总开关、隐藏服务端页面、自动检查更新、界面主题）。
 /// 客户端与服务端参数由对应页面自动保存。
 /// </summary>
 internal sealed class SettingsPage
@@ -25,6 +25,7 @@ internal sealed class SettingsPage
 
     private readonly Signal<bool> _loaded = Signal.Of(false);
     private readonly Signal<bool> _hideServerPage = Signal.Of(MultiplayerSettings.DefaultHideServerPage);
+    private readonly Signal<bool> _autoCheckUpdates = Signal.Of(MultiplayerSettings.DefaultAutoCheckUpdates);
 
     /// <summary>玩家点击联机总开关。真值在宿主，这里只发出意图。</summary>
     public event Action<bool> LoadToggled;
@@ -47,6 +48,7 @@ internal sealed class SettingsPage
     public void RefreshFromSettings()
     {
         _hideServerPage.Value = _settings.HideServerPage;
+        _autoCheckUpdates.Value = _settings.AutoCheckUpdates;
         _theme.Value = MultiplayerOverlay.ResolveTheme(_settings.Theme);
     }
 
@@ -62,17 +64,22 @@ internal sealed class SettingsPage
                     [
                         BuildToggleRow(
                             title: "启用联机",
-                            subtitle: "关闭即销毁联机模块，开启后立即重新加载并同步保存配置",
+                            subtitle: "",
                             toggle: Toggle(Val<bool>.From(_loaded), OnLoadToggleClicked)),
                         Divider(),
                         BuildToggleRow(
                             title: "隐藏服务端页面",
-                            subtitle: "仅收起左侧「服务端」导航项，不影响内嵌服务端本身",
+                            subtitle: "",
                             toggle: Toggle(Val<bool>.From(_hideServerPage), OnHideServerPageClicked)),
+                        Divider(),
+                        BuildToggleRow(
+                            title: "自动检查更新",
+                            subtitle: "首次打开联机面板时自动检查新版本",
+                            toggle: Toggle(Val<bool>.From(_autoCheckUpdates), OnAutoCheckUpdatesClicked)),
                         Divider(),
                         BuildSettingRow(
                             title: "界面主题",
-                            subtitle: "即时切换所有联机面板与浮层的配色方案",
+                            subtitle: "",
                             control: Dropdown(
                                 Val<UiTheme>.From(_theme),
                                 ThemeOptions,
@@ -97,13 +104,17 @@ internal sealed class SettingsPage
 
     private static UiNode BuildSettingRow(string title, string subtitle, UiNode control)
     {
-        return Row(spacing: 16f, crossAlign: CrossAxisAlign.Center, children:
-        [
-            Column(spacing: 4f, children:
+        UiNode textNode = string.IsNullOrWhiteSpace(subtitle)
+            ? Label(title).Bold().Flex(1)
+            : Column(spacing: 4f, children:
             [
                 Label(title).Bold(),
                 Label(subtitle).Small().Secondary().Wrap(),
-            ]).Flex(1),
+            ]).Flex(1);
+
+        return Row(spacing: 16f, crossAlign: CrossAxisAlign.Center, children:
+        [
+            textNode,
             control,
         ]);
     }
@@ -118,6 +129,12 @@ internal sealed class SettingsPage
         _settings.SetHideServerPage(hide);
         _hideServerPage.Value = _settings.HideServerPage;
         HideServerPageToggled?.Invoke(_settings.HideServerPage);
+    }
+
+    private void OnAutoCheckUpdatesClicked(bool enabled)
+    {
+        _settings.SetAutoCheckUpdates(enabled);
+        _autoCheckUpdates.Value = _settings.AutoCheckUpdates;
     }
 
     private void OnThemeSelected(UiTheme selected)

@@ -30,6 +30,7 @@ namespace GOILauncher.Multiplayer.UI.Config
     public sealed class MultiplayerSettings
     {
         private const string Section = "Multiplayer";
+        private const string UpdateSection = "Update";
 
         public const bool DefaultEnabled = true;
         public const string DefaultPlayerName = "";
@@ -38,6 +39,9 @@ namespace GOILauncher.Multiplayer.UI.Config
         public const int DefaultServerPort = 9027;
         public const bool DefaultHideServerPage = true;
         public const UiThemeMode DefaultTheme = UiThemeMode.Light;
+        public const bool DefaultAutoCheckUpdates = true;
+        public const string DefaultUpdateMirrorPrefix = "";
+        public const string DefaultUpdateFeedUrl = "";
 
         public const int MinPort = 1;
         public const int MaxPort = 65535;
@@ -50,6 +54,9 @@ namespace GOILauncher.Multiplayer.UI.Config
         private readonly ConfigEntry<int> _serverPort;
         private readonly ConfigEntry<bool> _hideServerPage;
         private readonly ConfigEntry<UiThemeMode> _theme;
+        private readonly ConfigEntry<bool> _autoCheckUpdates;
+        private readonly ConfigEntry<string> _updateMirrorPrefix;
+        private readonly ConfigEntry<string> _updateFeedUrl;
 
         public MultiplayerSettings(ConfigFile config)
         {
@@ -68,9 +75,15 @@ namespace GOILauncher.Multiplayer.UI.Config
             _serverPort = config.Bind(Section, "ServerPort", DefaultServerPort,
                 "服务端页自动保存的启动端口。");
             _hideServerPage = config.Bind(Section, "HideServerPage", DefaultHideServerPage,
-                "隐藏“服务端”页签。只影响主面板上看不看得到这个页签，内嵌服务端仍然照常加载。");
+                "隐藏“服务端”页签。只影响标签页，内嵌服务端仍然照常加载。");
             _theme = config.Bind(Section, "Theme", DefaultTheme,
                 "桌面联机界面主题（Light 浅色 / Dark 深色）。");
+            _autoCheckUpdates = config.Bind(UpdateSection, "AutoCheckUpdates", DefaultAutoCheckUpdates,
+                "首次打开联机面板时自动检查 GitHub Releases 是否有新版本。");
+            _updateMirrorPrefix = config.Bind(UpdateSection, "MirrorPrefix", DefaultUpdateMirrorPrefix,
+                "可选的 GitHub 下载加速镜像前缀（例如 https://gh-proxy.com/），留空直连 GitHub。");
+            _updateFeedUrl = config.Bind(UpdateSection, "CustomFeedUrl", DefaultUpdateFeedUrl,
+                "高级/测试用自定义更新源 JSON URL（留空默认通过 GitHub Releases 重定向检测，无 API 限流；本地测试可指向 mock JSON 服务）。");
         }
 
         /// <summary>
@@ -115,6 +128,24 @@ namespace GOILauncher.Multiplayer.UI.Config
         public UiThemeMode Theme
         {
             get { return NormalizeTheme(_theme.Value); }
+        }
+
+        /// <summary>首次打开联机面板时自动检查更新。</summary>
+        public bool AutoCheckUpdates
+        {
+            get { return _autoCheckUpdates.Value; }
+        }
+
+        /// <summary>可选 GitHub 下载镜像前缀，留空直连。</summary>
+        public string UpdateMirrorPrefix
+        {
+            get { return TrimOrEmpty(_updateMirrorPrefix.Value); }
+        }
+
+        /// <summary>自定义更新源 URL，留空使用默认 GitHub Releases API。</summary>
+        public string UpdateFeedUrl
+        {
+            get { return TrimOrEmpty(_updateFeedUrl.Value); }
         }
 
         /// <summary>
@@ -198,6 +229,35 @@ namespace GOILauncher.Multiplayer.UI.Config
                 return;
 
             _serverPort.Value = port;
+            Save();
+        }
+
+        public void SetAutoCheckUpdates(bool autoCheckUpdates)
+        {
+            if (_autoCheckUpdates.Value == autoCheckUpdates)
+                return;
+
+            _autoCheckUpdates.Value = autoCheckUpdates;
+            Save();
+        }
+
+        public void SetUpdateMirrorPrefix(string mirrorPrefix)
+        {
+            string value = TrimOrEmpty(mirrorPrefix);
+            if (_updateMirrorPrefix.Value == value)
+                return;
+
+            _updateMirrorPrefix.Value = value;
+            Save();
+        }
+
+        public void SetUpdateFeedUrl(string feedUrl)
+        {
+            string value = TrimOrEmpty(feedUrl);
+            if (_updateFeedUrl.Value == value)
+                return;
+
+            _updateFeedUrl.Value = value;
             Save();
         }
 

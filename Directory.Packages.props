@@ -8,11 +8,13 @@
         '$(MSBuildProjectName)' == 'Unity' Or
         '$(MSBuildProjectName)' == 'FluentUGUI' Or
         '$(MSBuildProjectName)' == 'Desktop' Or
+        '$(MSBuildProjectName)' == 'DesktopUpdater' Or
         '$(MSBuildProjectName)' == 'Android' Or
         '$(MSBuildProjectName)' == 'DedicatedServer' Or
         '$(MSBuildProjectName)' == 'Multiplayer.Tests' Or
         '$(MSBuildProjectName)' == 'FluentUGUI.Tests' Or
-        '$(MSBuildProjectName)' == 'DedicatedServer.Tests'">
+        '$(MSBuildProjectName)' == 'DedicatedServer.Tests' Or
+        '$(MSBuildProjectName)' == 'Desktop.Tests'">
 
         <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
         <CentralPackageVersionOverrideEnabled>false</CentralPackageVersionOverrideEnabled>

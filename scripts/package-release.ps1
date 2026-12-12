@@ -5,7 +5,7 @@
 .DESCRIPTION
     本地与 GitHub Actions 共用同一套打包逻辑，产出到 OutputDir（默认 artifacts\release）：
       1. GOILauncher.Multiplayer-v<Version>-BepInEx5.zip
-         内含 BepInEx/plugins/GOILauncher.Multiplayer/*.dll（解压到游戏根目录）。
+         内含 BepInEx/plugins/GOILauncher.Multiplayer/*.dll 与 BepInEx/patchers/GOILauncher.Multiplayer.Updater.dll（解压到游戏根目录）。
       2. GOILauncher.Multiplayer.modpack
          Android MGC 1.28.0 Modpack 成品（固定文件名，兼容 MGC 内置更新的同名覆盖与去重规则）。
       3. GOILauncher.Multiplayer-v<Version>-Server.zip
@@ -124,14 +124,22 @@ if ($bepinexDlls.Count -eq 0) {
 
 $bepinexStage = Join-Path $stagingRoot "bepinex"
 $bepinexPluginDir = Join-Path $bepinexStage "BepInEx\plugins\GOILauncher.Multiplayer"
+$bepinexPatcherDir = Join-Path $bepinexStage "BepInEx\patchers"
 New-Item -ItemType Directory -Path $bepinexPluginDir -Force | Out-Null
+New-Item -ItemType Directory -Path $bepinexPatcherDir -Force | Out-Null
 foreach ($dll in $bepinexDlls) {
     Copy-Item -LiteralPath $dll.FullName -Destination $bepinexPluginDir
 }
 
+$updaterDll = Join-Path $solutionDir "src\DesktopUpdater\bin\$Configuration\netstandard2.0\GOILauncher.Multiplayer.Updater.dll"
+if (-not (Test-Path -LiteralPath $updaterDll)) {
+    Fail "DesktopUpdater DLL not found: $updaterDll"
+}
+Copy-Item -LiteralPath $updaterDll -Destination $bepinexPatcherDir
+
 $bepinexZip = Join-Path $OutputDir $bepinexZipName
 New-ZipFromDirectory $bepinexStage $bepinexZip
-Write-Host "  -> $bepinexZip ($($bepinexDlls.Count) DLLs)" -ForegroundColor DarkGray
+Write-Host "  -> $bepinexZip ($($bepinexDlls.Count) plugin DLLs + 1 preloader patcher DLL)" -ForegroundColor DarkGray
 
 # ============================================================
 # 4. Package MGC1.28.0 modpack

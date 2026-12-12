@@ -20,6 +20,16 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\DesktopUpdater\UpdatePendingContract.cs" Link="Updating\UpdatePendingContract.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Desktop.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Unity\Unity.csproj" />
     <ProjectReference Include="..\FluentUGUI\FluentUGUI.csproj" />
   </ItemGroup>
