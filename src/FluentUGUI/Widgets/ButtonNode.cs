@@ -169,15 +169,14 @@ public sealed class ButtonNode : UiNode
 
         Button button = go.AddComponent<Button>();
         button.targetGraphic = bg;
-
-        ColorBlock colors = button.colors;
-        colors.normalColor = Color.white;
-        colors.highlightedColor = new Color(1.07f, 1.07f, 1.07f, 1f);
-        colors.pressedColor = new Color(0.88f, 0.88f, 0.88f, 1f);
-        colors.disabledColor = new Color(0.65f, 0.65f, 0.65f, 0.55f);
-        colors.colorMultiplier = 1f;
-        colors.fadeDuration = 0.08f;
-        button.colors = colors;
+        RectTransformHelper.BindInteractiveColors(
+            button,
+            context,
+            darkHover: 1.07f,
+            lightHover: 0.93f,
+            darkPressed: 0.88f,
+            lightPressed: 0.86f,
+            disabledAlpha: 0.55f);
 
         if (_onClick != null)
         {

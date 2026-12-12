@@ -198,6 +198,14 @@ public class ReactiveTests
             .Should().Be(TextAnchor.MiddleRight);
         RectTransformHelper.ResolveChildAlignment(LayoutAxis.Vertical, MainAxisAlign.Center, CrossAxisAlign.End)
             .Should().Be(TextAnchor.MiddleRight);
+
+        RectTransformHelper.ResolveInteractiveTints(isLight: false, out float darkHover, out float darkPressed);
+        darkHover.Should().BeGreaterThan(1f);
+        darkPressed.Should().BeLessThan(1f);
+
+        RectTransformHelper.ResolveInteractiveTints(isLight: true, out float lightHover, out float lightPressed);
+        lightHover.Should().BeLessThan(1f);
+        lightPressed.Should().BeLessThan(lightHover);
     }
 
     [Test]

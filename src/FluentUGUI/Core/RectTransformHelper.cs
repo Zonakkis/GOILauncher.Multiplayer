@@ -1,3 +1,4 @@
+using FluentUGUI.Reactive;
 using FluentUGUI.Theme;
 using UnityEngine;
 using UnityEngine.UI;
@@ -105,5 +106,54 @@ internal static class RectTransformHelper
 
             current = current.parent;
         }
+    }
+
+    internal static void ResolveInteractiveTints(
+        bool isLight,
+        out float hover,
+        out float pressed,
+        float darkHover = 1.07f,
+        float lightHover = 0.93f,
+        float darkPressed = 0.88f,
+        float lightPressed = 0.86f)
+    {
+        if (isLight)
+        {
+            hover = lightHover;
+            pressed = lightPressed;
+        }
+        else
+        {
+            hover = darkHover;
+            pressed = darkPressed;
+        }
+    }
+
+    public static void BindInteractiveColors(
+        Selectable selectable,
+        UiContext context,
+        float darkHover = 1.07f,
+        float lightHover = 0.93f,
+        float darkPressed = 0.88f,
+        float lightPressed = 0.86f,
+        float disabledAlpha = 0.55f)
+    {
+        context.Theme.Bind(context.Scope, theme =>
+        {
+            if (selectable == null)
+                return;
+
+            bool isLight = theme != null && theme.IsLight;
+            ResolveInteractiveTints(isLight, out float hover, out float pressed, darkHover, lightHover, darkPressed, lightPressed);
+
+            ColorBlock colors = selectable.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color(hover, hover, hover, 1f);
+            colors.pressedColor = new Color(pressed, pressed, pressed, 1f);
+            colors.disabledColor = new Color(0.65f, 0.65f, 0.65f, disabledAlpha);
+            colors.colorMultiplier = 1f;
+            colors.fadeDuration = 0.08f;
+            selectable.colors = colors;
+        });
     }
 }

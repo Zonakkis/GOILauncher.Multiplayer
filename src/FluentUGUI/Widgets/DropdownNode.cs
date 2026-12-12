@@ -234,13 +234,14 @@ public sealed class DropdownNode<T> : UiNode
 
         Button button = triggerGo.AddComponent<Button>();
         button.targetGraphic = bg;
-        ColorBlock colors = button.colors;
-        colors.normalColor = Color.white;
-        colors.highlightedColor = new Color(1.06f, 1.06f, 1.06f, 1f);
-        colors.pressedColor = new Color(0.90f, 0.90f, 0.90f, 1f);
-        colors.disabledColor = new Color(0.65f, 0.65f, 0.65f, 0.55f);
-        colors.fadeDuration = 0.08f;
-        button.colors = colors;
+        RectTransformHelper.BindInteractiveColors(
+            button,
+            context,
+            darkHover: 1.06f,
+            lightHover: 0.94f,
+            darkPressed: 0.90f,
+            lightPressed: 0.88f,
+            disabledAlpha: 0.55f);
 
         if (_enabled.HasValue)
         {
@@ -405,19 +406,10 @@ public sealed class DropdownNode<T> : UiNode
 
         Computed<Color> textCol = themeSignal.Select(t => isSelected ? t.Primary : t.TextPrimary);
 
-        UiNode content = UI.Row(spacing: 8f, crossAlign: CrossAxisAlign.Center, children:
-        [
-            UI.Label(label)
-                .Color(textCol)
-                .Bold(isSelected)
-                .Truncate()
-                .Flex(1),
-            UI.Card()
-                .Bg(t => t.Primary)
-                .Radius(3.5f)
-                .Size(7f, 7f)
-                .Visible(isSelected),
-        ]);
+        UiNode content = UI.Label(label)
+            .Color(textCol)
+            .Bold(isSelected)
+            .Truncate();
 
         return UI.Button(content, onPick)
             .Name("Option")
