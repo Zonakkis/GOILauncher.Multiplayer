@@ -20,6 +20,7 @@
   -->
 
   <ItemGroup>
+    <Content Remove="React\**" />
     <!--
       wwwroot 必须真的落在输出目录里，不能只依赖 Web SDK 的 static web assets。
       那套机制只在 Development 环境生效（靠 {Assembly}.staticwebassets.runtime.json 指回源码目录），
