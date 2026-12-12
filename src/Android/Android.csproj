@@ -43,16 +43,13 @@
 		<RemoveDir Directories="$(_ModpackStagingDir)" />
 		<MakeDir Directories="$(_ModpackStagingDir)libs" />
 
-		<!-- 复制版本号并输出-->
+		<!-- 复制版本号并输出（省略 Encoding 使 WriteLinesToFile 默认按无 BOM UTF-8 写入，避免 Unity JsonUtility 解析异常） -->
 		<PropertyGroup>
-			<_ManifestContent>
-				$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\manifest.json').Replace('{{VERSION}}', '$(Version)'))
-			</_ManifestContent>
+			<_ManifestContent>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\manifest.json').Replace('{{VERSION}}', '$(Version)'))</_ManifestContent>
 		</PropertyGroup>
 		<WriteLinesToFile File="$(_ModpackStagingDir)manifest.json"
 					Lines="$(_ManifestContent)"
-					Overwrite="true"
-					Encoding="UTF-8" />
+					Overwrite="true" />
 
 
 		<!--

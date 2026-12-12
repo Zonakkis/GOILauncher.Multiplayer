@@ -60,7 +60,14 @@ jobs:
           draft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: false
+          body: |
+            | 平台 | 宿主 | 下载 |
+            | --- | --- | --- |
+            | **Windows** | BepInEx 5 | [下载](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/GOILauncher.Multiplayer-v${{ steps.version.outputs.value }}-BepInEx5.zip) |
+            | **Android** | MGC Modpack 1.28.0 | [下载](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/GOILauncher.Multiplayer.modpack) |
+            | **iOS** | 暂不支持 | 暂不支持 |
+            | **独立服务端** | .NET 10 / Docker | [下载](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/GOILauncher.Multiplayer-v${{ steps.version.outputs.value }}-Server.zip) |
           files: |
             artifacts/release/GOILauncher.Multiplayer-v${{ steps.version.outputs.value }}-BepInEx5.zip
-            artifacts/release/GOILauncher.Multiplayer-v${{ steps.version.outputs.value }}-MGC1.28.0.modpack
+            artifacts/release/GOILauncher.Multiplayer.modpack
             artifacts/release/GOILauncher.Multiplayer-v${{ steps.version.outputs.value }}-Server.zip

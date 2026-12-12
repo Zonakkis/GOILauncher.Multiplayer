@@ -6,8 +6,8 @@
     本地与 GitHub Actions 共用同一套打包逻辑，产出到 OutputDir（默认 artifacts\release）：
       1. GOILauncher.Multiplayer-v<Version>-BepInEx5.zip
          内含 BepInEx/plugins/GOILauncher.Multiplayer/*.dll（解压到游戏根目录）。
-      2. GOILauncher.Multiplayer-v<Version>-MGC1.28.0.modpack
-         Android MGC 1.28.0 Modpack 成品。
+      2. GOILauncher.Multiplayer.modpack
+         Android MGC 1.28.0 Modpack 成品（固定文件名，兼容 MGC 内置更新的同名覆盖与去重规则）。
       3. GOILauncher.Multiplayer-v<Version>-Server.zip
          跨平台框架依赖的 DedicatedServer（含构建好的 React Web UI）。
 
@@ -78,7 +78,7 @@ function Resolve-PackageVersion([string]$ExplicitVersion) {
 
 $resolvedVersion = Resolve-PackageVersion $Version
 $bepinexZipName = "GOILauncher.Multiplayer-v$resolvedVersion-BepInEx5.zip"
-$androidModpackName = "GOILauncher.Multiplayer-v$resolvedVersion-MGC1.28.0.modpack"
+$androidModpackName = "GOILauncher.Multiplayer.modpack"
 $serverZipName = "GOILauncher.Multiplayer-v$resolvedVersion-Server.zip"
 
 # ============================================================
