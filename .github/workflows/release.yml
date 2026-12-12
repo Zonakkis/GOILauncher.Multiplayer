@@ -55,12 +55,14 @@ jobs:
         run: pnpm --dir src/DedicatedServer/React test
 
       - name: Create Draft Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           draft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: false
           body: |
+            # 更新日志
+            
             | 平台 | 宿主 | 下载 |
             | --- | --- | --- |
             | **Windows** | BepInEx 5 | [下载](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/GOILauncher.Multiplayer-v${{ steps.version.outputs.value }}-BepInEx5.zip) |
