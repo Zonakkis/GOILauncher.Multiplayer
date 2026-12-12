@@ -1,78 +1,86 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <PropertyGroup>
-    <TargetFramework>net35</TargetFramework>
-    <AssemblyName>GOILauncher.Multiplayer.Android</AssemblyName>
-    <Product>GOILauncher.Multiplayer</Product>
-    <Version>1.0.0</Version>
-    <LangVersion>latest</LangVersion>
-    <RootNamespace>GOILauncher.Multiplayer.Android</RootNamespace>
-    <Authors>Zonakkis</Authors>
-    <ProjectGuid>{A7C4E912-3B58-4D6F-9E21-8C4A6B1D5F30}</ProjectGuid>
-  </PropertyGroup>
+	<PropertyGroup>
+		<TargetFramework>net35</TargetFramework>
+		<AssemblyName>GOILauncher.Multiplayer.Android</AssemblyName>
+		<Product>GOILauncher.Multiplayer</Product>
+		<LangVersion>latest</LangVersion>
+		<RootNamespace>GOILauncher.Multiplayer.Android</RootNamespace>
+		<Authors>Zonakkis</Authors>
+		<ProjectGuid>{A7C4E912-3B58-4D6F-9E21-8C4A6B1D5F30}</ProjectGuid>
+	</PropertyGroup>
 
-  <ItemGroup>
-    <PackageReference Include="NLog" />
-    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net35" 
-                      PrivateAssets="All" />
-    <PackageReference Include="GettingOverIt.GameLibs.Android.MGC" PrivateAssets="all" />
-  </ItemGroup>
+	<ItemGroup>
+		<PackageReference Include="NLog" />
+		<PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net35"
+						  PrivateAssets="All" />
+		<PackageReference Include="GettingOverIt.GameLibs.Android.MGC" PrivateAssets="all" />
+	</ItemGroup>
 
-  <ItemGroup>
-    <ProjectReference Include="..\Unity\Unity.csproj" />
-    <ProjectReference Include="..\FluentUGUI\FluentUGUI.csproj" />
-  </ItemGroup>
+	<ItemGroup>
+		<ProjectReference Include="..\Unity\Unity.csproj" />
+		<ProjectReference Include="..\FluentUGUI\FluentUGUI.csproj" />
+	</ItemGroup>
 
-  <!-- Autofac 所需的 DLL -->
-  <ItemGroup>
-    <Reference Include="System.Runtime.Serialization">
-      <HintPath>..\..\lib\System.Runtime.Serialization.dll</HintPath>
-      <Private>True</Private>
-    </Reference>
-  </ItemGroup>
+	<!-- Autofac 所需的 DLL -->
+	<ItemGroup>
+		<Reference Include="System.Runtime.Serialization">
+			<HintPath>..\..\lib\System.Runtime.Serialization.dll</HintPath>
+			<Private>True</Private>
+		</Reference>
+	</ItemGroup>
 
-  <PropertyGroup>
-    <ModpackName>GOILauncher.Multiplayer</ModpackName>
-  </PropertyGroup>
+	<PropertyGroup>
+		<ModpackName>GOILauncher.Multiplayer</ModpackName>
+	</PropertyGroup>
 
-  <Target Name="PackageModpack" AfterTargets="Build">
-    <PropertyGroup>
-      <_ModpackStagingDir>$(IntermediateOutputPath)modpack\</_ModpackStagingDir>
-      <_ModpackOutputPath>$(OutputPath)$(ModpackName).modpack</_ModpackOutputPath>
-    </PropertyGroup>
+	<Target Name="PackageModpack" AfterTargets="Build">
+		<PropertyGroup>
+			<_ModpackStagingDir>$(IntermediateOutputPath)modpack\</_ModpackStagingDir>
+			<_ModpackOutputPath>$(OutputPath)$(ModpackName).modpack</_ModpackOutputPath>
+		</PropertyGroup>
 
-    <RemoveDir Directories="$(_ModpackStagingDir)" />
-    <MakeDir Directories="$(_ModpackStagingDir)libs" />
+		<RemoveDir Directories="$(_ModpackStagingDir)" />
+		<MakeDir Directories="$(_ModpackStagingDir)libs" />
 
-    <Copy SourceFiles="manifest.json"
-          DestinationFiles="$(_ModpackStagingDir)manifest.json" />
+		<!-- 复制版本号并输出-->
+		<PropertyGroup>
+			<_ManifestContent>
+				$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\manifest.json').Replace('{{VERSION}}', '$(Version)'))
+			</_ManifestContent>
+		</PropertyGroup>
+		<WriteLinesToFile File="$(_ModpackStagingDir)manifest.json"
+					Lines="$(_ManifestContent)"
+					Overwrite="true"
+					Encoding="UTF-8" />
 
-    <!--
-      游戏本体与 MGCModpack 引用均为 Private=False，不会输出到 OutputPath。
-      这里只收集 OutputPath 下的 DLL，并排除未使用的 Autofac.Configuration.dll（依赖 System.Configuration）。
-    -->
-    <ItemGroup>
-      <_ModpackDlls Include="$(OutputPath)*.dll"
-                    Exclude="$(OutputPath)Autofac.Configuration.dll" />
-    </ItemGroup>
-    <Copy SourceFiles="@(_ModpackDlls)"
-          DestinationFolder="$(_ModpackStagingDir)libs" />
 
-    <ZipDirectory SourceDirectory="$(_ModpackStagingDir)"
-                  DestinationFile="$(_ModpackOutputPath)"
-                  Overwrite="true" />
+		<!--
+		  游戏本体与 MGCModpack 引用均为 Private=False，不会输出到 OutputPath。
+		  这里只收集 OutputPath 下的 DLL，并排除未使用的 Autofac.Configuration.dll（依赖 System.Configuration）。
+		-->
+		<ItemGroup>
+			<_ModpackDlls Include="$(OutputPath)*.dll"
+						  Exclude="$(OutputPath)Autofac.Configuration.dll" />
+		</ItemGroup>
+		<Copy SourceFiles="@(_ModpackDlls)"
+			  DestinationFolder="$(_ModpackStagingDir)libs" />
 
-    <Message Importance="high" Text="Modpack -> $(_ModpackOutputPath)" />
-  </Target>
+		<ZipDirectory SourceDirectory="$(_ModpackStagingDir)"
+					  DestinationFile="$(_ModpackOutputPath)"
+					  Overwrite="true" />
 
-  <Target Name="CleanModpack" AfterTargets="Clean">
-    <PropertyGroup>
-      <_ModpackStagingDir>$(IntermediateOutputPath)modpack\</_ModpackStagingDir>
-      <_ModpackOutputPath>$(OutputPath)$(ModpackName).modpack</_ModpackOutputPath>
-    </PropertyGroup>
+		<Message Importance="high" Text="Modpack -> $(_ModpackOutputPath)" />
+	</Target>
 
-    <RemoveDir Directories="$(_ModpackStagingDir)" />
-    <Delete Files="$(_ModpackOutputPath)" />
-  </Target>
+	<Target Name="CleanModpack" AfterTargets="Clean">
+		<PropertyGroup>
+			<_ModpackStagingDir>$(IntermediateOutputPath)modpack\</_ModpackStagingDir>
+			<_ModpackOutputPath>$(OutputPath)$(ModpackName).modpack</_ModpackOutputPath>
+		</PropertyGroup>
+
+		<RemoveDir Directories="$(_ModpackStagingDir)" />
+		<Delete Files="$(_ModpackOutputPath)" />
+	</Target>
 
 </Project>

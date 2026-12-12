@@ -1,6 +1,6 @@
 {
   "name": "多人联机包",
-  "version": "1.0.0",
+  "version": "{{VERSION}}",
   "author": "Zonakkis",
   "description": "GOI联机Mod",
   "encrypted": false,

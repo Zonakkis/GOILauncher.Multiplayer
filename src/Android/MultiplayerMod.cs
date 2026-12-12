@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using System.Text;
 using GOILauncher.Multiplayer.Android.Config;
 using GOILauncher.Multiplayer.Android.UI;
@@ -21,7 +22,9 @@ public class MultiplayerMod : ModBase
 
     public override string Name => "多人联机";
 
-    public override string ModVersion => "1.0.0";
+    private static readonly string _modVersion = ReadModVersion();
+
+    public override string ModVersion => _modVersion;
 
     public override string SupportedModpackVersion => "1.28.0";
 
@@ -51,6 +54,20 @@ public class MultiplayerMod : ModBase
             () => _panel.FormatStatusSummary(),
             OpenPanel);
         _panel.StatusChanged += () => _settingsView.Refresh();
+    }
+
+    private static string ReadModVersion()
+    {
+        var attributes = typeof(MultiplayerMod)
+            .Assembly
+            .GetCustomAttributes(typeof(AssemblyFileVersionAttribute), false);
+        if(attributes.Length > 0 && attributes[0] is AssemblyFileVersionAttribute assmeblyFileVersionAttribute
+            && !string.IsNullOrEmpty(assmeblyFileVersionAttribute.Version))
+        {
+            return assmeblyFileVersionAttribute.Version;
+        }
+
+        return typeof(MultiplayerMod).Assembly.GetName().Version.ToString(3);
     }
 
     public override void LoadConfig()
