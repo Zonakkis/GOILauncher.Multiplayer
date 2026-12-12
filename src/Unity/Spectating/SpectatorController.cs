@@ -2,6 +2,7 @@ using System;
 #if ANDROID
 using System.Reflection;
 #endif
+using FluffyUnderware.Curvy;
 using GOILauncher.Multiplayer.Core.Event;
 using GOILauncher.Multiplayer.Core.Log;
 using GOILauncher.Multiplayer.Unity.Events;
@@ -17,7 +18,6 @@ namespace GOILauncher.Multiplayer.Unity.Spectating
     /// </summary>
     public class SpectatorController : MonoBehaviour
     {
-        private const float CameraZ = -20f;
         private const float FollowSharpness = 14f;
 
         public IClientEventBus EventBus { get; set; }
@@ -30,8 +30,12 @@ namespace GOILauncher.Multiplayer.Unity.Spectating
         private bool _cameraCaptured;
         private Camera _camera;
         private CameraControl _cameraControl;
+        private CurvySpline _spline;
         private bool _hasWaterLevel;
         private float _waterLevel;
+        private bool _hasLookahead;
+        private float _lastTf;
+        private Vector3 _lookaheadPos;
         private bool _snapNextUpdate;
         private int? _activeTargetId;
 
@@ -40,9 +44,11 @@ namespace GOILauncher.Multiplayer.Unity.Spectating
 #elif ANDROID
         private bool _savedCameraControlEnabled = true;
         private SpectatorFogGuard _fogGuard;
-        // CameraControl.Velocity 仅存在于 Android MGC 版，原版 1.9.2 无此字段，必须保留反射。
+        // CameraControl.Velocity / CenterView 仅存在于 Android MGC 版，原版 1.9.2 无此字段，必须保留反射。
         private static readonly FieldInfo MgcVelocityField =
             typeof(CameraControl).GetField("Velocity", BindingFlags.Static | BindingFlags.Public);
+        private static readonly FieldInfo MgcCenterViewField =
+            typeof(CameraControl).GetField("CenterView", BindingFlags.Static | BindingFlags.Public);
 #endif
 
         public void Init()
@@ -143,6 +149,10 @@ namespace GOILauncher.Multiplayer.Unity.Spectating
             }
 
             _cameraControl = _camera.GetComponent<CameraControl>();
+            _spline = _cameraControl != null ? _cameraControl.spline : null;
+            _hasLookahead = false;
+            _lastTf = 0f;
+            _lookaheadPos = Vector3.zero;
             CacheWaterLevel(_cameraControl);
 
             if (_cameraControl != null)
@@ -189,6 +199,10 @@ namespace GOILauncher.Multiplayer.Unity.Spectating
                 if (hasLocalPos)
                 {
                     _cameraControl.Teleport(localPos);
+                    if (_camera != null)
+                    {
+                        _camera.transform.position = ComputeCameraTarget(localPos, snap: true);
+                    }
                 }
 #elif ANDROID
                 if (_fogGuard != null)
@@ -199,7 +213,12 @@ namespace GOILauncher.Multiplayer.Unity.Spectating
                 // 不调用 Android 原版 CameraControl.Teleport：它会把 Time.timeScale 改成 0.01f。
                 if (_camera != null && hasLocalPos)
                 {
-                    _camera.transform.position = ClampCameraPosition(localPos);
+                    _camera.transform.position = ComputeCameraTarget(localPos, snap: true);
+                    if (_hasLookahead)
+                    {
+                        _cameraControl.lastTF = _lastTf;
+                        _cameraControl.lookaheadPos = _lookaheadPos;
+                    }
                 }
 
                 ResetAndroidCameraVelocity(_cameraControl);
@@ -215,7 +234,11 @@ namespace GOILauncher.Multiplayer.Unity.Spectating
 
             _camera = null;
             _cameraControl = null;
+            _spline = null;
             _hasWaterLevel = false;
+            _hasLookahead = false;
+            _lastTf = 0f;
+            _lookaheadPos = Vector3.zero;
         }
 
         private void UpdateCameraFollow(bool snap)
@@ -231,7 +254,7 @@ namespace GOILauncher.Multiplayer.Unity.Spectating
                 return;
             }
 
-            var desired = ClampCameraPosition(target.transform.position);
+            var desired = ComputeCameraTarget(target.transform.position, snap);
             if (snap)
             {
                 _camera.transform.position = desired;
@@ -242,15 +265,72 @@ namespace GOILauncher.Multiplayer.Unity.Spectating
             _camera.transform.position = Vector3.Lerp(_camera.transform.position, desired, t);
         }
 
-        private Vector3 ClampCameraPosition(Vector3 targetPosition)
+        private Vector3 ComputeCameraTarget(Vector3 targetPosition, bool snap)
         {
-            var y = targetPosition.y;
-            if (_hasWaterLevel && _camera != null)
+            var centerView = IsMgcCenterViewEnabled();
+            if (!centerView && _spline != null)
             {
-                y = Mathf.Max(_waterLevel + _camera.orthographicSize - 2f, y);
+                if (_spline.Count == 0)
+                {
+                    _spline.Refresh();
+                }
+
+                var nearestTf = _spline.GetNearestPointTF(targetPosition, 0, -1);
+                if (nearestTf >= 0f)
+                {
+                    if (snap || !_hasLookahead)
+                    {
+                        _lastTf = nearestTf;
+                        _lookaheadPos = SampleSplineLookahead(_spline, _lastTf, targetPosition);
+                        _hasLookahead = true;
+                    }
+                    else
+                    {
+                        var alpha = SpectatorCameraTarget.ComputeSmoothingFactor(Time.unscaledDeltaTime);
+                        _lastTf = Mathf.Lerp(_lastTf, nearestTf, alpha);
+                        var sampled = SampleSplineLookahead(_spline, _lastTf, targetPosition);
+                        _lookaheadPos = Vector3.Lerp(_lookaheadPos, sampled, alpha);
+                    }
+                }
             }
 
-            return new Vector3(targetPosition.x, y, CameraZ);
+            var orthographicSize = _camera != null ? _camera.orthographicSize : 0f;
+            return SpectatorCameraTarget.ComputeTargetPosition(
+                targetPosition,
+                _lookaheadPos,
+                _hasLookahead,
+                _hasWaterLevel,
+                _waterLevel,
+                orthographicSize,
+                centerView);
+        }
+
+        private static Vector3 SampleSplineLookahead(CurvySpline spline, float tf, Vector3 fallbackPosition)
+        {
+            if (tf > 1f)
+            {
+                return fallbackPosition;
+            }
+
+            var p1 = spline.Interpolate(tf + 0.01f);
+            var p2 = spline.Interpolate(tf + 0.02f);
+            var p3 = spline.Interpolate(tf + 0.03f);
+            return SpectatorCameraTarget.ComputeLookaheadAverage(p1, p2, p3);
+        }
+
+        private static bool IsMgcCenterViewEnabled()
+        {
+#if ANDROID
+            if (MgcCenterViewField != null)
+            {
+                var value = MgcCenterViewField.GetValue(null);
+                if (value is bool)
+                {
+                    return (bool)value;
+                }
+            }
+#endif
+            return false;
         }
 
         private void CacheWaterLevel(CameraControl cameraControl)
