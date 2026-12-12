@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     构建和测试 GOILauncher.Multiplayer。
 
@@ -42,6 +42,10 @@ param(
     # 结果就是拿错平台的 DLL 编译却毫无征兆——这正是最该防的坑。
     [ValidateSet("Android", "Windows")]
     [string]$GameTarget,
+
+    # 可选版本覆盖。透传成 MSBuild 的 -p:Version=<值>，供发版脚本与 CI 按 Git Tag 统一版本号；
+    # 省略时采用 Directory.Build.props 中的默认 <Version>。
+    [string]$Version,
 
     [switch]$SkipRestore,
     [switch]$Clean,
@@ -199,8 +203,12 @@ if ($Project) {
 # build 的话，test 会用另一套（默认）平台去求值项目、找到错误的输出路径。全程一致才安全。
 $msbuildArgs = @()
 if ($GameTarget) {
-    $msbuildArgs = @("-p:GameTarget=$GameTarget")
+    $msbuildArgs += "-p:GameTarget=$GameTarget"
     Write-Host "GameTarget: $GameTarget" -ForegroundColor DarkGray
+}
+if ($Version) {
+    $msbuildArgs += "-p:Version=$Version"
+    Write-Host "Version: $Version" -ForegroundColor DarkGray
 }
 
 # Which test projects to run, and therefore also to build.
@@ -293,6 +301,7 @@ if ($RunTests) {
     $passed = 0
     $failed = 0
     $notExecuted = 0
+    $hadTestRunnerFailure = $false
 
     foreach ($testProject in $testProjects) {
         Write-Host "Test project: $($testProject.Name)" -ForegroundColor DarkGray
@@ -316,6 +325,7 @@ if ($RunTests) {
         $notExecuted  += [int]$counters.notExecuted
 
         if ($testExit -ne 0) {
+            $hadTestRunnerFailure = $true
             Write-Host "$($testProject.Name) reported failure (dotnet test exit code $testExit)." -ForegroundColor Red
         }
     }
@@ -325,7 +335,7 @@ if ($RunTests) {
     if ($total -eq 0) {
         Fail "Zero tests were discovered, so nothing was verified. Re-run without -SkipRestore to restore packages."
     }
-    if ($failed -gt 0) {
+    if ($failed -gt 0 -or $hadTestRunnerFailure) {
         Fail "Tests FAILED."
     }
 

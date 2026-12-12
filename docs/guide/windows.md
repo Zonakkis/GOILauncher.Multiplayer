@@ -18,8 +18,8 @@ Windows 端联机 Mod 基于 **BepInEx 5.x** 运行（已安装请跳过此步�
 
 ## 3. 安装 GOILauncher.Multiplayer
 
-1. 在[GOILauncher.Multiplayer](https://github.com/Zonakkis/GOILauncher.Multiplayer/releases)下载最新版本的Desktop包。
-2. 将包解压到第2步中安装的BepInEx的`BepInEx/plugins/`目录下。
+1. 在 [GOILauncher.Multiplayer Releases](https://github.com/Zonakkis/GOILauncher.Multiplayer/releases) 下载最新版本的 `GOILauncher.Multiplayer-v<版本>-BepInEx5.zip`。
+2. 将压缩包解压到GOI游戏根目录。
 
 ## 4. 启动游戏
 
