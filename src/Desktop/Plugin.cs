@@ -35,6 +35,7 @@ public class Plugin : BaseUnityPlugin
     private CursorLockMode _savedCursorLockMode = CursorLockMode.None;
     private bool _savedCursorVisible = true;
     private int _escapeConsumedFrame = -1;
+    private bool _pendingInitialLoad;
 
     private void Awake()
     {
@@ -59,16 +60,22 @@ public class Plugin : BaseUnityPlugin
         _multiplayerOverlay.VisibilityChanged += OnOverlayVisibilityChanged;
         _chatHudOverlay.ActiveModeChanged += OnChatActiveModeChanged;
 
-        if (_settings.Enabled)
-            Load();
-
-        SyncLoadedState();
-        ApplyCursorState();
+        // Unity 6 + BepInEx 5 默认在 Application..cctor 期间执行插件 Awake，此时引擎 Start 队列尚未就绪，
+        // 在此阶段 AddComponent 任何带 Start() 的 MonoBehaviour（如 GameManager / UGUI）会触发原生崩溃。
+        // 将首次自动加载延后到首帧 Update 执行，同时保持 Plugin 自身不定义 Start()。
+        _pendingInitialLoad = _settings.Enabled;
+        if (!_pendingInitialLoad)
+        {
+            SyncLoadedState();
+            ApplyCursorState();
+        }
         Logger.LogInfo($"{MyPluginInfo.PLUGIN_GUID} is loaded!");
     }
 
     private void OnLoadToggled(bool load)
     {
+        _pendingInitialLoad = false;
+
         if (load)
             Load();
         else
@@ -108,6 +115,9 @@ public class Plugin : BaseUnityPlugin
 
     private void Load()
     {
+        if (_core != null)
+            return;
+
         _core = MultiplayerCore.Initialize(options => options.LogTarget = _logTarget);
         if (_core == null)
             return;
@@ -140,6 +150,14 @@ public class Plugin : BaseUnityPlugin
     {
         if (_multiplayerOverlay == null || _playerListOverlay == null || _chatHudOverlay == null)
             return;
+
+        if (_pendingInitialLoad)
+        {
+            _pendingInitialLoad = false;
+            Load();
+            SyncLoadedState();
+            ApplyCursorState();
+        }
 
         // F2 不看联机加没加载：关着也能打开设置页重新启用。
         if (Input.GetKeyDown(KeyCode.F2))
@@ -234,6 +252,7 @@ public class Plugin : BaseUnityPlugin
 
     private void OnDestroy()
     {
+        _pendingInitialLoad = false;
         RestoreCursorState();
         ApplyCursorPhysicsState(false);
 
@@ -264,10 +283,7 @@ public class Plugin : BaseUnityPlugin
     {
         try
         {
-            System.Type settingsManagerType = AccessTools.TypeByName("SettingsManager");
-            MethodInfo toggleMenu = settingsManagerType != null
-                ? AccessTools.Method(settingsManagerType, "ToggleMenu")
-                : null;
+            MethodInfo toggleMenu = AccessTools.Method(typeof(SettingsManager), nameof(SettingsManager.ToggleMenu));
             if (toggleMenu == null)
                 return;
 

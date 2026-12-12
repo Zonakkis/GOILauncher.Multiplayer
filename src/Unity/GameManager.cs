@@ -144,7 +144,7 @@ namespace GOILauncher.Multiplayer.Unity
             // 刚体只改成运动学，一个都不能删：LocalPlayer.TeleportTo 靠下标配对本地玩家和
             // 远端实例两边的 Rigidbody2D，删掉任何一个（或删掉带刚体的子物体）传送就会静默失效。
             foreach (var rigidBody2D in playerPrefab.GetComponentsInChildren<Rigidbody2D>())
-                rigidBody2D.isKinematic = true;
+                rigidBody2D.bodyType = RigidbodyType2D.Kinematic;
             foreach (var collider in playerPrefab.GetComponentsInChildren<Collider2D>())
                 Destroy(collider);   
             playerPrefab.SetActive(false);

@@ -12,7 +12,7 @@
 参数说明：
 
 - `-Project`：指定 `src\` 下的项目名（`Core`、`Client`、`Server`、`Unity`、`FluentUGUI`、`Desktop`、`Android`、`DedicatedServer`），仅构建该项目及其依赖闭包；省略时构建整个解决方案。其中 `Server` 是可复用服务端库，`DedicatedServer` 是独立可执行服务端。
-- `-GameTarget`：`Windows` 或 `Android`，向 MSBuild 传入 `-p:GameTarget=<value>` 以选用 `lib\` 下对应平台的游戏 DLL；省略时采用各 `.csproj` 默认值。
+- `-GameTarget`：`Windows` 或 `Android`，向 MSBuild 传入 `-p:GameTarget=<value>` 以选用对应平台的游戏引用包（`GettingOverIt.GameLibs` / `GettingOverIt.GameLibs.Android`）；省略时采用各 `.csproj` 默认值。
 - `-RunTests`：省略 `-Project` 时运行全部测试项目；指定 `-Project` 时，按 `ProjectReference` 传递引用图运行相关测试项目。测试项目发现规则为 `src\` 或 `tests\` 下名称以 `.Test` 或 `.Tests` 结尾的目录。无匹配测试项目、缺少结果文件或执行测试数为 0 都会导致构建失败。如提示缺少包，去掉 `-SkipRestore` 重跑。
 - `-SkipWebUI`：构建 `DedicatedServer` 时默认会同时构建 React 前端到 `src\DedicatedServer\wwwroot`，其他目标默认跳过；传入此参数可对 `DedicatedServer` 也跳过前端构建。
 

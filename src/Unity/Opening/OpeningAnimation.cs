@@ -1,4 +1,3 @@
-using System.Reflection;
 using UnityEngine;
 
 namespace GOILauncher.Multiplayer.Unity.Opening
@@ -12,10 +11,6 @@ namespace GOILauncher.Multiplayer.Unity.Opening
         internal const string LayerName = "Animation";
         private const string WakeUpName = "WakeUp";
         private const string RattleName = "Rattle";
-
-        // The same private flag exists in all three shipped PoseControl versions.
-        private static readonly FieldInfo AnimatingField = typeof(PoseControl)
-            .GetField("animating", BindingFlags.Instance | BindingFlags.NonPublic);
 
         private readonly PoseControl _pose;
 
@@ -79,7 +74,7 @@ namespace GOILauncher.Multiplayer.Unity.Opening
                 return Reset();
 
             var animator = _pose.anim;
-            if (animator == null || AnimatingField == null)
+            if (animator == null)
             {
                 Reset();
                 return false;
@@ -144,14 +139,14 @@ namespace GOILauncher.Multiplayer.Unity.Opening
             }
             _pose.blendAmt = 0f;
             _pose.handBlend = 1f;
-            if (AnimatingField != null) AnimatingField.SetValue(_pose, false);
+            _pose.animating = false;
             var potReset = ApplyPot(0f, 0f, true);
             return bodyReset && potReset;
         }
 
         private void Begin(int layer)
         {
-            AnimatingField.SetValue(_pose, true);
+            _pose.animating = true;
             _pose.blendAmt = 1f;
             _pose.handBlend = 0f;
             SetLayerWeights(layer, 1f);
@@ -159,7 +154,7 @@ namespace GOILauncher.Multiplayer.Unity.Opening
 
         private void Complete(int layer)
         {
-            if (AnimatingField != null) AnimatingField.SetValue(_pose, false);
+            _pose.animating = false;
             _pose.blendAmt = 0f;
             _pose.handBlend = 1f;
             SetLayerWeights(layer, 0f);

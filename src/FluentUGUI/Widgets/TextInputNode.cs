@@ -1,9 +1,11 @@
 using System;
+using System.Reflection;
 using FluentUGUI.Core;
 using FluentUGUI.Graphics;
 using FluentUGUI.Reactive;
 using FluentUGUI.Theme;
 using UnityEngine;
+using UnityEngine.Events;
 using UnityEngine.UI;
 
 namespace FluentUGUI.Widgets;
@@ -13,6 +15,11 @@ namespace FluentUGUI.Widgets;
 /// </summary>
 public sealed class TextInputNode : UiNode
 {
+    // InputField.onEndEdit 的返回类型在 Unity 2019 (1.7) 为 SubmitEvent，在 Unity 6 (1.86) 改为 EndEditEvent，
+    // 直接调用 getter 会在高版本触发 MissingMethodException；二者共同基类为 UnityEvent<string>，通过属性反射兼容全版本。
+    private static readonly PropertyInfo InputFieldOnEndEditProperty =
+        typeof(InputField).GetProperty("onEndEdit", BindingFlags.Instance | BindingFlags.Public);
+
     private readonly Signal<string> _value;
     private readonly Val<string> _placeholder;
 
@@ -295,7 +302,8 @@ public sealed class TextInputNode : UiNode
         {
             Action<string> endEdit = _onEndEdit;
             Action<string> submit = _onSubmit;
-            input.onEndEdit.AddListener(text =>
+            UnityEvent<string> onEndEditEvent = InputFieldOnEndEditProperty?.GetValue(input, null) as UnityEvent<string>;
+            onEndEditEvent?.AddListener(text =>
             {
                 endEdit?.Invoke(text);
                 if (submit != null && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)))

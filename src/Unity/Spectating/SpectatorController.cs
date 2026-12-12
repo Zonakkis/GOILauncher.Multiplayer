@@ -1,5 +1,7 @@
 using System;
+#if ANDROID
 using System.Reflection;
+#endif
 using GOILauncher.Multiplayer.Core.Event;
 using GOILauncher.Multiplayer.Core.Log;
 using GOILauncher.Multiplayer.Unity.Events;
@@ -38,8 +40,7 @@ namespace GOILauncher.Multiplayer.Unity.Spectating
 #elif ANDROID
         private bool _savedCameraControlEnabled = true;
         private SpectatorFogGuard _fogGuard;
-        private static readonly FieldInfo AndroidVelField =
-            typeof(CameraControl).GetField("vel", BindingFlags.Instance | BindingFlags.NonPublic);
+        // CameraControl.Velocity 仅存在于 Android MGC 版，原版 1.9.2 无此字段，必须保留反射。
         private static readonly FieldInfo MgcVelocityField =
             typeof(CameraControl).GetField("Velocity", BindingFlags.Static | BindingFlags.Public);
 #endif
@@ -278,10 +279,7 @@ namespace GOILauncher.Multiplayer.Unity.Spectating
                 return;
             }
 
-            if (AndroidVelField != null)
-            {
-                AndroidVelField.SetValue(cameraControl, Vector3.zero);
-            }
+            cameraControl.vel = Vector3.zero;
 
             if (MgcVelocityField != null)
             {

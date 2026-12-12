@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Reflection;
 using GOILauncher.Multiplayer.Core.Data.Models;
 using GOILauncher.Multiplayer.Unity.Helpers;
 using UnityEngine;
@@ -8,28 +7,6 @@ namespace GOILauncher.Multiplayer.Unity.Models
 {
     public class LocalPlayer : PlayerBase
     {
-        private const BindingFlags PcFieldFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-
-        private static readonly FieldInfo PcMwField = typeof(PlayerControl).GetField("mw", PcFieldFlags);
-        private static readonly FieldInfo PcMouseVelocityAverageField = typeof(PlayerControl).GetField("mouseVelocityAverage", PcFieldFlags);
-        private static readonly FieldInfo PcOldAngleField = typeof(PlayerControl).GetField("oldAngle", PcFieldFlags);
-        private static readonly FieldInfo PcPauseInputTimerField = typeof(PlayerControl).GetField("pauseInputTimer", PcFieldFlags);
-        private static readonly FieldInfo PcMouseSnapField = typeof(PlayerControl).GetField("mouseSnap", PcFieldFlags);
-        private static readonly FieldInfo PcMenuPauseField = typeof(PlayerControl).GetField("menuPause", PcFieldFlags);
-        private static readonly FieldInfo PcSliderMotorField = typeof(PlayerControl).GetField("slider", PcFieldFlags);
-#if WINDOWS
-        private static readonly FieldInfo PcHingeMotorField = typeof(PlayerControl).GetField("motor", PcFieldFlags);
-        private static readonly FieldInfo PcMouseInputField = typeof(PlayerControl).GetField("mouseInput", PcFieldFlags);
-        private static readonly FieldInfo PcOldMouseField = typeof(PlayerControl).GetField("oldMouse", PcFieldFlags);
-        private static readonly FieldInfo PcInputsToSkipField = typeof(PlayerControl).GetField("inputsToSkip", PcFieldFlags);
-#elif ANDROID
-        private static readonly FieldInfo PcHingeMotorField = typeof(PlayerControl).GetField("hingeJointMotorValues", PcFieldFlags);
-        private static readonly FieldInfo PcCursorInputVelocityField = typeof(PlayerControl).GetField("cursorInputVelocity", PcFieldFlags);
-        private static readonly FieldInfo PcPrevCursorInputVelocityField = typeof(PlayerControl).GetField("prevCursorInputVelocity", PcFieldFlags);
-        private static readonly FieldInfo PcPrevMouseInputField = typeof(PlayerControl).GetField("prevMouseInput", PcFieldFlags);
-        private static readonly FieldInfo PcSkipFirstMoveInputField = typeof(PlayerControl).GetField("skipfirstMoveInput", PcFieldFlags);
-#endif
-
         private Rigidbody2D[] _rigidbodies;
         private Rigidbody2D[] Rigidbodies
         {
@@ -615,45 +592,35 @@ namespace GOILauncher.Multiplayer.Unity.Models
             if (pc == null)
                 return;
 
-            SetField(PcMwField, pc, tipPos);
-            SetField(PcMouseVelocityAverageField, pc, 0f);
-            SetField(PcOldAngleField, pc, 0f);
-            SetField(PcPauseInputTimerField, pc, 0f);
-            SetField(PcMouseSnapField, pc, true);
-            SetField(PcMenuPauseField, pc, false);
-            ZeroCachedMotorField(PcSliderMotorField, pc);
-            ZeroCachedMotorField(PcHingeMotorField, pc);
+            pc.mw = tipPos;
+            pc.mouseVelocityAverage = 0f;
+            pc.oldAngle = 0f;
+            pc.pauseInputTimer = 0f;
+            pc.mouseSnap = true;
+            pc.menuPause = false;
+
+            var sliderMotor = pc.slider;
+            sliderMotor.motorSpeed = 0f;
+            pc.slider = sliderMotor;
 
 #if WINDOWS
-            SetField(PcMouseInputField, pc, Vector2.zero);
-            SetField(PcOldMouseField, pc, Vector2.zero);
-            SetField(PcInputsToSkipField, pc, 2);
+            var hingeMotor = pc.motor;
+            hingeMotor.motorSpeed = 0f;
+            pc.motor = hingeMotor;
+
+            pc.mouseInput = Vector2.zero;
+            pc.oldMouse = Vector2.zero;
+            pc.inputsToSkip = 2;
 #elif ANDROID
-            SetField(PcCursorInputVelocityField, pc, Vector2.zero);
-            SetField(PcPrevCursorInputVelocityField, pc, Vector2.zero);
-            SetField(PcPrevMouseInputField, pc, (Vector2)Input.mousePosition);
-            SetField(PcSkipFirstMoveInputField, pc, true);
+            var hingeMotor = pc.hingeJointMotorValues;
+            hingeMotor.motorSpeed = 0f;
+            pc.hingeJointMotorValues = hingeMotor;
+
+            pc.cursorInputVelocity = Vector2.zero;
+            pc.prevCursorInputVelocity = Vector2.zero;
+            pc.prevMouseInput = Input.mousePosition;
+            pc.skipfirstMoveInput = true;
 #endif
-        }
-
-        private static void ZeroCachedMotorField(FieldInfo field, PlayerControl pc)
-        {
-            if (field == null)
-                return;
-
-            var value = field.GetValue(pc);
-            if (value is JointMotor2D)
-            {
-                var motor = (JointMotor2D)value;
-                motor.motorSpeed = 0f;
-                field.SetValue(pc, motor);
-            }
-        }
-
-        private static void SetField(FieldInfo field, object target, object value)
-        {
-            if (field != null)
-                field.SetValue(target, value);
         }
 
         private static ProgressMeter FindProgressMeter(Saviour saviour)

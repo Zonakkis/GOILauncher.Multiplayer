@@ -65,7 +65,7 @@ UI 宿主通过四个入口访问联机核心与游戏运行时：
 
 ### Desktop（`src/Desktop`，BepInEx + FluentUGUI）
 
-- `Plugin` 唯一持有 `MultiplayerCore`；启动时按配置决定是否自动 `Load()`，加载失败或卸载时通过 `SyncLoadedState()` 回写开关状态。
+- `Plugin` 唯一持有 `MultiplayerCore`；启动时按配置决定是否自动 `Load()`，加载失败或卸载时通过 `SyncLoadedState()` 回写开关状态。**Unity 6 + BepInEx 5 约束**：默认 BepInEx 5 入口在 `Application..cctor` 期间执行 `Plugin.Awake()`，此时引擎 `Start()` 队列尚未就绪，调用 `AddComponent` 添加任何带 `Start()` 的 `MonoBehaviour`（如 `GameManager`、UGUI 组件）会触发原生崩溃；因此 `Plugin` 自身不得定义 `Start()`，且首次自动 `Load()` 通过 `_pendingInitialLoad` 延后到首帧 `Update()` 执行（不在 `Awake()` 提前覆写 `Enabled` 配置）。
 - 界面基于仓库内 `FluentUGUI`（`UiRoot` + `Signal<T>` / `ReactiveList<T>`），由三组浮层组成：主浮窗 `MultiplayerOverlay`（F2 开关，不受联机是否加载限制）、聊天 HUD `ChatHudOverlay`（随联机加载显隐）、玩家列表 `PlayerListOverlay`（按住 Tab 展示，10 Hz 原地更新行内距离信号，按住 Tab + Space 解锁鼠标点击传送）。
 - `Plugin.ApplyCursorState` 统一管理解锁系统光标（在 `LateUpdate` 兜底）与屏蔽游戏 `Cursor` 刚体；输入框聚焦或模态弹窗打开/同帧关闭时拦截游戏快捷键，Esc 通过 Harmony Prefix 拦截 `SettingsManager.ToggleMenu`。
 - 配置由宿主层的 `Desktop/Config/MultiplayerSettings`（BepInEx `ConfigFile` 的 `Multiplayer` 节）独立管理，核心层不感知。设置页仅负责常规项（联机开关、隐藏服务端页签、界面主题），客户端页与服务端页的输入自动保存；端口校验、默认值与具体配置项以代码为准。

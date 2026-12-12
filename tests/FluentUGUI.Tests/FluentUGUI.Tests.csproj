@@ -20,9 +20,15 @@
   <!--
     测试宿主没有 Unity 运行时，需要把 Unity 托管程序集随测试输出拷贝以便加载 Color/Vector2/TextAnchor 等类型。
   -->
-  <ItemGroup>
+  <ItemGroup Condition="'$(GameTarget)' != 'Android'">
     <PackageReference Include="GettingOverIt.GameLibs" PrivateAssets="all" GeneratePathProperty="true" />
     <None Include="$(PkgGettingOverIt_GameLibs)\ref\netstandard2.0\UnityEngine*.dll"
+          Link="%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GameTarget)' == 'Android'">
+    <PackageReference Include="GettingOverIt.GameLibs.Android" PrivateAssets="all" GeneratePathProperty="true" />
+    <None Include="$(PkgGettingOverIt_GameLibs_Android)\ref\net35\UnityEngine*.dll"
           Link="%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

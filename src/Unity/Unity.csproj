@@ -9,6 +9,7 @@
     <AssemblyName>GOILauncher.Multiplayer.Unity</AssemblyName>
     <RootNamespace>GOILauncher.Multiplayer.Unity</RootNamespace>
     <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
     <ProjectGuid>{125C7A1A-0023-4E64-A620-E808AE58D966}</ProjectGuid>
   </PropertyGroup>

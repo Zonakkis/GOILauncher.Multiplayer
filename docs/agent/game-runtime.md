@@ -61,7 +61,7 @@ Player
 
 - 移除组件：`Saviour`、`Screener`、`MipmapBias`、`PlayerControl`、`PotSounds`、`PlayerSounds`、`HammerCollisions`、所有 `Camera`、所有 `Collider2D`；
 - 移除对象：`PotCollider/Sensor`；
-- 所有 `Rigidbody2D` 设为 `isKinematic = true`。
+- 所有 `Rigidbody2D` 设为 `bodyType = RigidbodyType2D.Kinematic`。
 
 6 个 `Rigidbody2D` 全部保留，因此克隆与本地 `Player` 的 `GetComponentsInChildren<Rigidbody2D>()` 长度和顺序完全一致。`LocalPlayer.TeleportTo` 按下标逐一配对两端刚体，长度不一致会直接跳过传送。
 
@@ -104,7 +104,7 @@ Player
 ### 原版机制与实测数据
 
 - 本地 `PlayerControl` 通过 `GetComponentInChildren<PoseControl>()` 获取姿态组件（子路径未写死）。
-- Windows Original-1.7、Windows Modpack-2148 与 Android Original-1.9.2 的 `PlayOpeningAnimation` 均启用 `"Animation"` 层、触发 `"WakeUp"` Trigger，并令 `potAnim` 播放 `"Rattle"`。`WakeUp` 是已实测的 clip 名，具体 state 名在运行时通过 Animator 定位。
+- Windows Original-1.7、Windows Modpack-2148、Windows Original-1.86 与 Android Original-1.9.2 的 `PlayOpeningAnimation` 均启用 `"Animation"` 层、触发 `"WakeUp"` Trigger，并令 `potAnim` 播放 `"Rattle"`。`WakeUp` 是已实测的 clip 名，具体 state 名在运行时通过 Animator 定位。
 - `PoseControl` 在 Windows 上于 `Awake` 初始化、在 Android 上于 `Start` 初始化（会将 `handBlend` 置 `1`）；Android 端若在实例激活当帧写入手部混合，会被随后的 `Start` 覆盖。
 - `PoseControl.anim` 在 `LateUpdate` 额外手动调用 `Update(Time.deltaTime)`，推进速度为常规游戏时间的 2 倍（`Animator.speed` 仍为 `1`）；`potAnim` 无此额外推进。实测 `WakeUp` 长度 `13.2167s`、`enabled = true`、`updateMode = Normal`，2.058 游戏秒内推进 4.117002 片段秒（倍率约 2.0005）；`"Animation"` 层索引按名称查询。
 - `blendAmt`（层权重）与 `handBlend`（手部权重）均为混合权重，`blendAmt <= 0` 时出罐混合结束。剩余游戏秒数按 `max(0, length * (1 - normalizedTime) / 2)` 计算。
@@ -154,3 +154,12 @@ Player
 
 - 房间成员资格绑定连接而非场景，退出关卡、通关或重开均不退房、不转移房主。
 - 成功换房时客户端先替换名单，经 `RoomMembershipChangedEvent` 清理旧房远端实例与皮肤，再由 `PlayerRosterReceivedEvent` 创建新房远端实例；`PlayerManager` 保留本地 `Player` 及其索引，不移动本地刚体、不重载场景、不重新采集本地皮肤。
+
+## 跨版本兼容与公开化 `Assembly-CSharp.dll`
+
+- **Windows 单包双版本兼容（1.7 / 1.86）**：Windows 侧统一编译为 `netstandard2.0` 并引用 `GettingOverIt.GameLibs 1.7.0-r.1`，同一份插件同时兼容 Windows 1.7（Unity 2019 / `netstandard 2.0`）与 Windows 1.86（Unity 6 / `netstandard 2.1`）。
+  - 不要在通吃构建里直接调用 Unity 6 新增 API（如 `Object.GetEntityId`、`Rigidbody2D.linearVelocity`、`FindAnyObjectByType` / `FindObjectsByType`），否则在 1.7 会触发 `MissingMethodException`。
+  - `InputField.onEndEdit` 的返回值类型在 1.7 为 `InputField.SubmitEvent`、在 1.86 改为 `InputField.EndEditEvent`，直接调用 getter 会产生 IL 签名不匹配并在 1.86 抛 `MissingMethodException`；`FluentUGUI` 的 `TextInputNode` 通过缓存的 `PropertyInfo` 按共同基类 `UnityEvent<string>` 订阅，不得改回直接调用 `input.onEndEdit`。
+- **公开化私有成员**：`GettingOverIt.GameLibs` 与 `GettingOverIt.GameLibs.Android` 均已通过 `BepInEx.AssemblyPublicizer` 公开化 `Assembly-CSharp.dll`，且 `Unity.csproj` 与 `Desktop.csproj` 均开启 `AllowUnsafeBlocks`。
+  - 对应平台所有已支持版本中名称与类型一致的私有字段（如 `PlayerControl` 内部字段、`PoseControl.animating`、Android `CameraControl.vel`）直接访问即可，无需反射。
+  - 仅存在于特定派生或新版本的字段（如仅 Android MGC 存在的 `CameraControl.Velocity`，或仅 1.86 新增的物理恢复字段）必须保留防御性反射，字段不存在时安全跳过。
