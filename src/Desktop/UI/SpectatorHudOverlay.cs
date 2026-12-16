@@ -3,6 +3,7 @@ using FluentUGUI;
 using FluentUGUI.Core;
 using FluentUGUI.Reactive;
 using FluentUGUI.Theme;
+using GOILauncher.Multiplayer.Localization;
 using GOILauncher.Multiplayer.Unity;
 using GOILauncher.Multiplayer.Unity.Player;
 using UnityEngine;
@@ -30,6 +31,7 @@ internal sealed class SpectatorHudOverlay : IDisposable
     public SpectatorHudOverlay(ISignal<UiTheme> theme)
     {
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
+        L10n.LanguageChanged += OnLanguageChanged;
     }
 
     public void Bind(IMultiplayerClient client)
@@ -62,6 +64,7 @@ internal sealed class SpectatorHudOverlay : IDisposable
             return;
 
         _disposed = true;
+        L10n.LanguageChanged -= OnLanguageChanged;
         Unbind();
         _root?.Dispose();
         _root = null;
@@ -103,7 +106,7 @@ internal sealed class SpectatorHudOverlay : IDisposable
                         .Truncate()
                         .Flex(1),
 
-                    Label("[← / →] 切换   [Esc] 退出旁观")
+                    Label(L10n.Text("spectator.desktop_hint"))
                         .Small()
                         .Secondary()
                         .Align(TextAnchor.MiddleRight),
@@ -112,11 +115,16 @@ internal sealed class SpectatorHudOverlay : IDisposable
                 .Bg(t => t.WindowBg)
                 .Radius(t => CornerRadius.All(t.RadiusCard))
                 .Border(1f)
-                .AnchorAlign(TextAnchor.LowerCenter, size: new Vector2(540f, 44f), offset: new Vector2(0f, 28f)),
+                .AnchorAlign(TextAnchor.LowerCenter, size: new Vector2(560f, 44f), offset: new Vector2(0f, 28f)),
         ]).Fill();
     }
 
     private void OnDisconnected(string reason)
+    {
+        Refresh();
+    }
+
+    private void OnLanguageChanged(string _)
     {
         Refresh();
     }
@@ -137,9 +145,9 @@ internal sealed class SpectatorHudOverlay : IDisposable
         int targetId = _client.SpectatingPlayerId.Value;
         string targetName = _client.TryGetPlayer(targetId, out PlayerView target) && !string.IsNullOrWhiteSpace(target.Name)
             ? target.Name
-            : $"玩家 #{targetId}";
+            : L10n.Format("player.fallback_name", targetId);
 
-        _targetText.Value = "正在旁观：" + targetName;
+        _targetText.Value = L10n.Format("spectator.watching", targetName);
         _root.SetVisible(true);
     }
 }

@@ -1,4 +1,5 @@
 using System.Globalization;
+using GOILauncher.Multiplayer.Localization;
 using GOILauncher.Multiplayer.UI.Config;
 
 namespace GOILauncher.Multiplayer.UI;
@@ -8,7 +9,7 @@ namespace GOILauncher.Multiplayer.UI;
 /// </summary>
 internal static class PortInputHelper
 {
-    public const string InvalidPortMessage = "端口必须是 1-65535 之间的数字";
+    public static string InvalidPortMessage => L10n.Get("common.invalid_port");
 
     public static bool TryParsePort(string raw, out int port)
     {

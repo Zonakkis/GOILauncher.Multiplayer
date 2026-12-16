@@ -14,21 +14,33 @@ namespace GOILauncher.Multiplayer.Tests.Rooms
     [TestFixture]
     public class RoomIntegrationTests
     {
+        private static void AssertLobbyEntryMessage(RoomClientFixture client)
+        {
+            var message = client.Chat.Messages.Should().ContainSingle().Subject;
+            message.Type.Should().Be(MessageType.System);
+            message.Kind.Should().Be(ChatMessageKind.EnteredLobby);
+            message.Sender.Should().BeEmpty();
+            message.Content.Should().BeEmpty();
+            message.Arg0.Should().BeNull();
+        }
+
         private static void AssertRoomEntryMessage(RoomClientFixture client, string roomName)
         {
             var message = client.Chat.Messages.Should().ContainSingle().Subject;
-            message.Type.Should().Be(MessageType.Server);
-            message.Sender.Should().Be("服务器");
-            message.Content.Should().Be("已进入" + roomName);
+            message.Type.Should().Be(MessageType.System);
+            message.Kind.Should().Be(ChatMessageKind.EnteredRoom);
+            message.Sender.Should().BeEmpty();
+            message.Content.Should().BeEmpty();
+            message.Arg0.Should().Be(roomName);
         }
 
         [Test]
-        public void InitialLobbyEntry_AddsOneLocalServerMessage()
+        public void InitialLobbyEntry_AddsOneLocalSystemMessage()
         {
             var link = new RoomLink();
             var client = link.Add(1);
 
-            AssertRoomEntryMessage(client, "大厅");
+            AssertLobbyEntryMessage(client);
             client.SentHistory.OfType<C2SChatMessagePacket>().Should().BeEmpty();
         }
 
@@ -43,15 +55,15 @@ namespace GOILauncher.Multiplayer.Tests.Rooms
             joining.Chat.SendMessage(MessageType.System, "old history");
             var notifications = new List<string>();
             joining.Events.Subscribe<ChatHistoryResetEvent>(e => notifications.Add("reset:" + joining.Chat.Messages.Count));
-            joining.Events.Subscribe<ChatMessageEvent>(e => notifications.Add("message:" + e.Message.Content));
+            joining.Events.Subscribe<ChatMessageEvent>(e => notifications.Add($"message:{e.Message.Kind}:{e.Message.Arg0}"));
 
             joining.Rooms.JoinRoom(owner.Rooms.CurrentRoom.Id, null);
             link.Pump();
 
-            notifications.Should().Equal("reset:0", "message:已进入目标房间");
+            notifications.Should().Equal("reset:0", "message:EnteredRoom:目标房间");
             AssertRoomEntryMessage(joining, "目标房间");
             joining.SentHistory.OfType<C2SChatMessagePacket>().Should().BeEmpty();
-            owner.Chat.Messages.Where(m => m.Content == "已进入目标房间").Should().ContainSingle();
+            owner.Chat.Messages.Where(m => m.Kind == ChatMessageKind.EnteredRoom && m.Arg0 == "目标房间").Should().ContainSingle();
         }
 
         [TestCase(false)]
@@ -69,7 +81,7 @@ namespace GOILauncher.Multiplayer.Tests.Rooms
             else client.Rooms.LeaveRoom();
             link.Pump();
 
-            AssertRoomEntryMessage(client, "大厅");
+            AssertLobbyEntryMessage(client);
         }
 
         [Test]
@@ -91,7 +103,9 @@ namespace GOILauncher.Multiplayer.Tests.Rooms
             link.Pump();
 
             client.Chat.Messages.Should().Equal(entry);
-            entry.Content.Should().Be("已进入原名");
+            entry.Type.Should().Be(MessageType.System);
+            entry.Kind.Should().Be(ChatMessageKind.EnteredRoom);
+            entry.Arg0.Should().Be("原名");
             appended.Should().Be(0);
         }
 

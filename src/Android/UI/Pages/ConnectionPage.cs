@@ -5,6 +5,7 @@ using FluentUGUI.Reactive;
 using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.Android.Config;
 using GOILauncher.Multiplayer.Core.Data.Models;
+using GOILauncher.Multiplayer.Localization;
 using GOILauncher.Multiplayer.Unity;
 using MGC;
 using UnityEngine;
@@ -39,10 +40,10 @@ internal sealed class ConnectionPage
     private string _lastServerHost = MultiplayerSettings.DefaultClientHost;
     private int _lastServerPort = MultiplayerSettings.DefaultClientPort;
 
-    private readonly Signal<string> _statusTitle = Signal.Of("未连接");
+    private readonly Signal<string> _statusTitle = Signal.Of(string.Empty);
     private readonly Signal<string> _statusDetail = Signal.Of(string.Empty);
     private readonly Signal<ConnectionTone> _statusTone = Signal.Of(ConnectionTone.Primary);
-    private readonly Signal<string> _headerSummary = Signal.Of("● 未启用");
+    private readonly Signal<string> _headerSummary = Signal.Of(string.Empty);
     private readonly Signal<ConnectionTone> _headerTone = Signal.Of(ConnectionTone.Secondary);
 
     private readonly Signal<string> _playerName = Signal.Of(string.Empty);
@@ -54,7 +55,7 @@ internal sealed class ConnectionPage
     private readonly Signal<bool> _canConnect = Signal.Of(false);
     private readonly Signal<bool> _showDisconnect = Signal.Of(false);
     private readonly Signal<bool> _canDisconnect = Signal.Of(false);
-    private readonly Signal<string> _disconnectLabel = Signal.Of("断开连接");
+    private readonly Signal<string> _disconnectLabel = Signal.Of(string.Empty);
 
     public ISignal<string> HeaderSummary => _headerSummary;
 
@@ -106,12 +107,12 @@ internal sealed class ConnectionPage
                 padding: Insets.LTRB(24f, 20f, 24f, 22f),
                 child: Column(spacing: 16f, children:
                 [
-                    Label("服务器配置").Size(27).Bold().Height(34f),
+                    Label(L10n.Text("android.connection.section_config")).Size(27).Bold().Height(34f),
 
                     Row(spacing: 16f, crossAlign: CrossAxisAlign.Center, children:
                     [
-                        Label("玩家名字").Secondary().Width(136f),
-                        TextInput(_playerName, placeholder: "输入联机昵称（不能为空）")
+                        Label(L10n.Text("android.connection.player_name")).Secondary().Width(176f),
+                        TextInput(_playerName, placeholder: L10n.Text("android.connection.player_name_placeholder"))
                             .NoBorder()
                             .Padding(Insets.Symmetric(18f, 6f))
                             .ReadOnly(_inputsReadOnly)
@@ -121,14 +122,14 @@ internal sealed class ConnectionPage
 
                     Row(spacing: 16f, crossAlign: CrossAxisAlign.Center, children:
                     [
-                        Label("服务器地址").Secondary().Width(136f),
+                        Label(L10n.Text("client.server_address")).Secondary().Width(176f),
                         TextInput(_serverHost, placeholder: MultiplayerSettings.DefaultClientHost)
                             .NoBorder()
                             .Padding(Insets.Symmetric(18f, 6f))
                             .ReadOnly(_inputsReadOnly)
                             .Height(62f)
                             .Flex(1),
-                        Label("端口").Secondary().Align(TextAnchor.MiddleRight).Width(70f),
+                        Label(L10n.Text("client.port")).Secondary().Align(TextAnchor.MiddleRight).Width(80f),
                         TextInput(_serverPort, placeholder: MultiplayerSettings.FormatPort(MultiplayerSettings.DefaultClientPort))
                             .NoBorder()
                             .Padding(Insets.Symmetric(18f, 6f))
@@ -143,7 +144,7 @@ internal sealed class ConnectionPage
             // 操作按钮行
             Row(spacing: 16f, children:
             [
-                Button("连接服务器", OnConnectClicked)
+                Button(L10n.Text("android.connection.btn_connect"), OnConnectClicked)
                     .Primary()
                     .FontSize(27)
                     .Radius(22f)
@@ -213,10 +214,10 @@ internal sealed class ConnectionPage
     public string FormatStatusSummary()
     {
         if (_client == null)
-            return "未启用";
+            return L10n.Get("android.status.disabled_short");
 
         if (_isConnecting)
-            return $"正在连接 {_lastServerHost}:{_lastServerPort} ...";
+            return L10n.Format("android.status.connecting_short", _lastServerHost, _lastServerPort);
 
         if (_client.IsConnected)
         {
@@ -224,13 +225,13 @@ internal sealed class ConnectionPage
             if (room != null)
             {
                 int count = _client.Players.Count();
-                return $"已连接 · {room.Name} ({count} 人)";
+                return L10n.Format("android.status.connected_room_short", RoomUiText.RoomName(room), count);
             }
 
-            return "已连接 · 同步房间中...";
+            return L10n.Get("android.status.connected_syncing_short");
         }
 
-        return "未连接";
+        return L10n.Get("android.status.not_connected_short");
     }
 
     public void Refresh()
@@ -241,39 +242,39 @@ internal sealed class ConnectionPage
 
         if (!loaded)
         {
-            _statusTitle.Value = "联机模块未启用";
+            _statusTitle.Value = L10n.Get("android.connection.status.disabled_title");
             _statusTone.Value = ConnectionTone.Secondary;
-            _statusDetail.Value = "请先在 MGC 模组菜单中开启本 Mod。";
+            _statusDetail.Value = L10n.Get("android.connection.status.disabled_detail");
         }
         else if (_isConnecting)
         {
-            _statusTitle.Value = "正在连接服务器...";
+            _statusTitle.Value = L10n.Get("android.connection.status.connecting_title");
             _statusTone.Value = ConnectionTone.Warning;
-            _statusDetail.Value = $"目标地址：{_lastServerHost}:{_lastServerPort}";
+            _statusDetail.Value = L10n.Format("android.connection.status.connecting_detail", _lastServerHost, _lastServerPort);
         }
         else if (connected)
         {
             _statusTitle.Value = _hasEndpoint
-                ? $"已连接 {_lastServerHost}:{_lastServerPort}"
-                : "已连接到服务器";
+                ? L10n.Format("client.toast.connected", _lastServerHost, _lastServerPort)
+                : L10n.Get("android.connection.status.connected_generic");
             _statusTone.Value = ConnectionTone.Success;
 
             RoomInfo room = _client.CurrentRoom;
             if (room != null)
             {
                 int playerCount = _client.Players.Count();
-                _statusDetail.Value = $"当前房间：{room.Name}（当前 {playerCount} 人在线）";
+                _statusDetail.Value = L10n.Format("android.connection.status.connected_detail", RoomUiText.RoomName(room), playerCount);
             }
             else
             {
-                _statusDetail.Value = "正在同步房间与玩家信息...";
+                _statusDetail.Value = L10n.Get("android.connection.status.syncing_detail");
             }
         }
         else
         {
-            _statusTitle.Value = "未连接";
+            _statusTitle.Value = L10n.Get("android.status.not_connected_short");
             _statusTone.Value = ConnectionTone.Primary;
-            _statusDetail.Value = "填好昵称与服务器地址后点击「连接服务器」。";
+            _statusDetail.Value = L10n.Get("android.connection.status.disconnected_detail");
         }
 
         _headerSummary.Value = "● " + FormatStatusSummary();
@@ -293,7 +294,7 @@ internal sealed class ConnectionPage
         bool canDisconnect = loaded && (_isConnecting || connected);
         _showDisconnect.Value = canDisconnect;
         _canDisconnect.Value = canDisconnect;
-        _disconnectLabel.Value = _isConnecting ? "取消连接" : "断开连接";
+        _disconnectLabel.Value = L10n.Get(_isConnecting ? "android.connection.btn_cancel" : "android.connection.btn_disconnect");
 
         _statusChanged?.Invoke();
     }
@@ -347,7 +348,7 @@ internal sealed class ConnectionPage
         string playerName = MultiplayerSettings.TrimOrEmpty(_playerName.Value);
         if (playerName.Length == 0)
         {
-            _showToast?.Invoke("名字不能为空");
+            _showToast?.Invoke(L10n.Get("client.toast.name_required"));
             return;
         }
 
@@ -371,13 +372,13 @@ internal sealed class ConnectionPage
         try
         {
             _client.Connect(serverHost, serverPort, playerName);
-            _showToast?.Invoke($"正在连接 {serverHost}:{serverPort}");
+            _showToast?.Invoke(L10n.Format("client.toast.connecting", serverHost, serverPort));
         }
         catch (Exception ex)
         {
             _isConnecting = false;
-            DebugLogger.LogException(_logCategory, "连接服务器失败", ex);
-            _showToast?.Invoke($"连接失败: {ex.Message}");
+            DebugLogger.LogException(_logCategory, "Failed to connect to server", ex);
+            _showToast?.Invoke(L10n.Format("client.toast.connect_failed", ex.Message));
             Refresh();
         }
     }
@@ -398,8 +399,8 @@ internal sealed class ConnectionPage
         catch (Exception ex)
         {
             _disconnectRequested = false;
-            DebugLogger.LogException(_logCategory, "断开连接失败", ex);
-            _showToast?.Invoke($"断开失败: {ex.Message}");
+            DebugLogger.LogException(_logCategory, "Failed to disconnect from server", ex);
+            _showToast?.Invoke(L10n.Format("client.toast.disconnect_failed", ex.Message));
             Refresh();
         }
     }
@@ -408,7 +409,9 @@ internal sealed class ConnectionPage
     {
         _isConnecting = false;
         _disconnectRequested = false;
-        _showToast?.Invoke(_hasEndpoint ? $"已连接 {_lastServerHost}:{_lastServerPort}" : "已连接到服务器");
+        _showToast?.Invoke(_hasEndpoint
+            ? L10n.Format("client.toast.connected", _lastServerHost, _lastServerPort)
+            : L10n.Get("android.connection.status.connected_generic"));
         Refresh();
     }
 
@@ -420,11 +423,11 @@ internal sealed class ConnectionPage
         _disconnectRequested = false;
 
         if (wasDisconnectRequested)
-            _showToast?.Invoke("已断开连接");
+            _showToast?.Invoke(L10n.Get("client.toast.disconnected"));
         else if (wasConnecting)
-            _showToast?.Invoke($"连接失败: {reason}");
+            _showToast?.Invoke(L10n.Format("client.toast.connect_failed", reason));
         else
-            _showToast?.Invoke($"连接已断开: {reason}");
+            _showToast?.Invoke(L10n.Format("client.toast.disconnected_reason", reason));
 
         Refresh();
     }

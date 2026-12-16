@@ -5,6 +5,7 @@ using FluentUGUI.Core;
 using FluentUGUI.Reactive;
 using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.Client.Models;
+using GOILauncher.Multiplayer.Localization;
 using GOILauncher.Multiplayer.Unity;
 using MGC.Managers;
 using MGC.ModSystem;
@@ -151,10 +152,13 @@ internal sealed class ChatHudOverlay : IDisposable
     private UiNode BuildMessageBubble(Message message)
     {
         MessageType type = message != null ? message.Type : MessageType.Player;
+        Val<string> text = NeedsLocalization(message)
+            ? L10n.Language.Select(_ => FormatLine(message))
+            : new Val<string>(FormatLine(message));
 
         return Card(
             padding: Insets.Symmetric(16f, 8f),
-            child: Label(FormatLine(message))
+            child: Label(text)
                 .Size(23)
                 .Color(ResolveMessageTextColor(type))
                 .Align(TextAnchor.MiddleLeft)
@@ -310,21 +314,49 @@ internal sealed class ChatHudOverlay : IDisposable
         }
     }
 
+    internal static bool NeedsLocalization(Message message)
+    {
+        return message != null && (message.Kind != ChatMessageKind.Text || message.Type != MessageType.Player);
+    }
+
+    internal static string ResolveMessageBody(Message message)
+    {
+        if (message == null)
+            return string.Empty;
+
+        switch (message.Kind)
+        {
+            case ChatMessageKind.EnteredLobby:
+                return L10n.Get("chat.system.entered_lobby");
+            case ChatMessageKind.EnteredRoom:
+                return L10n.Format("chat.system.entered_room", message.Arg0 ?? string.Empty);
+            case ChatMessageKind.NotConnected:
+                return L10n.Get("chat.system.not_connected");
+            case ChatMessageKind.PlayerJoined:
+                return L10n.Format("chat.system.player_joined", message.Arg0 ?? string.Empty);
+            case ChatMessageKind.PlayerLeft:
+                return L10n.Format("chat.system.player_left", message.Arg0 ?? string.Empty);
+            default:
+                return message.Content ?? string.Empty;
+        }
+    }
+
     private static string FormatLine(Message message)
     {
         if (message == null)
             return string.Empty;
 
+        string body = ResolveMessageBody(message);
         switch (message.Type)
         {
             case MessageType.Player:
-                return $"{message.Sender}: {message.Content}";
+                return $"{message.Sender}: {body}";
             case MessageType.Server:
-                return $"[服务器] {message.Content}";
+                return $"[{L10n.Get("chat.sender.server")}] {body}";
             case MessageType.System:
-                return $"[系统] {message.Content}";
+                return $"[{L10n.Get("chat.sender.system")}] {body}";
             default:
-                return message.Content ?? string.Empty;
+                return body;
         }
     }
 

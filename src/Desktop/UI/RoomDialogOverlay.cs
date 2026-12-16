@@ -5,6 +5,7 @@ using FluentUGUI.Reactive;
 using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.Core.Data.Constants;
 using GOILauncher.Multiplayer.Core.Data.Models;
+using GOILauncher.Multiplayer.Localization;
 using GOILauncher.Multiplayer.Unity;
 using UnityEngine;
 using UnityEngine.UI;
@@ -18,20 +19,16 @@ namespace GOILauncher.Multiplayer.UI;
 internal sealed class RoomDialogOverlay
 {
     private IMultiplayerClient _client;
-    private RoomOperation _operation;
     private int _roomId;
     private bool _submitted;
     private int _keyboardGuardFrame = -1;
 
     private readonly Signal<bool> _isOpen = Signal.Of(false);
-    private readonly Signal<string> _heading = Signal.Of(string.Empty);
+    private readonly Signal<RoomOperation> _operation = Signal.Of(RoomOperation.Create);
     private readonly Signal<string> _subtitle = Signal.Of(string.Empty);
     private readonly Signal<string> _error = Signal.Of(string.Empty);
     private readonly Signal<bool> _isErrorStatus = Signal.Of(true);
     private readonly Signal<bool> _showRoomFields = Signal.Of(true);
-    private readonly Signal<string> _passwordPlaceholder = Signal.Of("输入房间密码");
-    private readonly Signal<string> _submitLabel = Signal.Of("确认");
-    private readonly Signal<string> _cancelLabel = Signal.Of("取消");
     private readonly Signal<bool> _editable = Signal.Of(true);
 
     private readonly Signal<string> _name = Signal.Of(string.Empty);
@@ -78,6 +75,30 @@ internal sealed class RoomDialogOverlay
         Computed<Color> statusColor = Signal.Combine(_isErrorStatus, themeSignal, (isErr, t) =>
             isErr ? t.StatusDanger : t.TextSecondary);
 
+        Computed<string> heading = Signal.Combine(_operation, L10n.Language, (op, _) => op switch
+        {
+            RoomOperation.Create => L10n.Get("room.create"),
+            RoomOperation.Update => L10n.Get("room.edit"),
+            _ => L10n.Get("room.join_title")
+        });
+
+        Computed<string> passwordPlaceholder = Signal.Combine(_operation, L10n.Language, (op, _) => op switch
+        {
+            RoomOperation.Join => L10n.Get("room.placeholder.enter_password"),
+            RoomOperation.Update => L10n.Get("room.placeholder.password_keep"),
+            _ => L10n.Get("room.placeholder.password_optional")
+        });
+
+        Computed<string> submitLabel = Signal.Combine(_operation, L10n.Language, (op, _) => op switch
+        {
+            RoomOperation.Join => L10n.Get("room.join"),
+            RoomOperation.Create => L10n.Get("room.create_and_join"),
+            _ => L10n.Get("common.save")
+        });
+
+        Computed<string> cancelLabel = Signal.Combine(_editable, L10n.Language, (editable, _) =>
+            L10n.Get(editable ? "common.cancel" : "common.close"));
+
         return Stack(children:
         [
             Panel()
@@ -92,14 +113,14 @@ internal sealed class RoomDialogOverlay
                 [
                     Column(spacing: 4f, children:
                     [
-                        Label(_heading).Heading(),
+                        Label(heading).Heading(),
                         Label(_subtitle).Small().Secondary().Wrap().Visible(hasSubtitle),
                     ]),
                     Divider(),
                     Row(spacing: 12f, crossAlign: CrossAxisAlign.Center, children:
                     [
-                        Label("房间名").Secondary().Width(76f),
-                        TextInput(_name, placeholder: $"最多 {RoomConstants.MaxNameLength} 个字符")
+                        Label(L10n.Text("room.field.name")).Secondary().Width(108f),
+                        TextInput(_name, placeholder: L10n.Text("room.placeholder.max_name_length", RoomConstants.MaxNameLength))
                             .MaxLength(RoomConstants.MaxNameLength)
                             .Enabled(_editable)
                             .OnMounted(go => _nameInput = go.GetComponent<InputField>())
@@ -107,8 +128,8 @@ internal sealed class RoomDialogOverlay
                     ]).Visible(_showRoomFields),
                     Row(spacing: 12f, crossAlign: CrossAxisAlign.Center, children:
                     [
-                        Label("人数上限").Secondary().Width(76f),
-                        TextInput(_capacity, placeholder: "0 表示不限")
+                        Label(L10n.Text("room.field.max_players")).Secondary().Width(108f),
+                        TextInput(_capacity, placeholder: L10n.Text("room.placeholder.unlimited_capacity"))
                             .IntegerOnly()
                             .Enabled(_editable)
                             .OnMounted(go => _capacityInput = go.GetComponent<InputField>())
@@ -116,8 +137,8 @@ internal sealed class RoomDialogOverlay
                     ]).Visible(_showRoomFields),
                     Row(spacing: 12f, crossAlign: CrossAxisAlign.Center, children:
                     [
-                        Label("密码").Secondary().Width(76f),
-                        TextInput(_password, placeholder: _passwordPlaceholder)
+                        Label(L10n.Text("room.field.password")).Secondary().Width(108f),
+                        TextInput(_password, placeholder: passwordPlaceholder)
                             .Password()
                             .MaxLength(RoomConstants.MaxPasswordLength)
                             .Enabled(_editable)
@@ -133,8 +154,8 @@ internal sealed class RoomDialogOverlay
                     Row(spacing: 10f, children:
                     [
                         Spacer(),
-                        Button(_cancelLabel, Close).Width(92f),
-                        Button(_submitLabel, Submit).Confirm().Enabled(_editable).Width(116f),
+                        Button(cancelLabel, Close).Width(92f),
+                        Button(submitLabel, Submit).Confirm().Enabled(_editable).Width(136f),
                     ]),
                 ]))
                 .Name("RoomDialogCard")
@@ -143,7 +164,7 @@ internal sealed class RoomDialogOverlay
                 .Border(1f)
                 .RaycastTarget(true)
                 .FitContent(horizontal: false, vertical: true)
-                .Width(480f)
+                .Width(500f)
                 .AnchorAlign(TextAnchor.MiddleCenter),
         ])
         .Name("RoomDialogLayer")
@@ -154,9 +175,8 @@ internal sealed class RoomDialogOverlay
     public void ShowCreate()
     {
         if (!CanOpen) return;
-        _operation = RoomOperation.Create;
+        _operation.Value = RoomOperation.Create;
         _roomId = 0;
-        _heading.Value = "创建房间";
         _subtitle.Value = string.Empty;
         _name.Value = string.Empty;
         _capacity.Value = "0";
@@ -170,9 +190,8 @@ internal sealed class RoomDialogOverlay
         if (current == null || current.IsLobby || current.OwnerPlayerId != _client.LocalPlayer.Id)
             return;
 
-        _operation = RoomOperation.Update;
+        _operation.Value = RoomOperation.Update;
         _roomId = current.Id;
-        _heading.Value = "编辑房间";
         _subtitle.Value = string.Empty;
         _name.Value = current.Name;
         _capacity.Value = current.MaxPlayers.ToString();
@@ -182,10 +201,10 @@ internal sealed class RoomDialogOverlay
     public void ShowJoin(RoomInfo room)
     {
         if (!CanOpen || room == null) return;
-        _operation = RoomOperation.Join;
+        _operation.Value = RoomOperation.Join;
         _roomId = room.Id;
-        _heading.Value = "加入房间";
-        _subtitle.Value = $"{room.Name} · {room.PlayerCount} / {(room.MaxPlayers == 0 ? "∞" : room.MaxPlayers.ToString())} 人";
+        string maxText = room.MaxPlayers == 0 ? "∞" : room.MaxPlayers.ToString();
+        _subtitle.Value = L10n.Format("room.join_subtitle", RoomUiText.RoomName(room), room.PlayerCount, maxText);
         Open();
     }
 
@@ -239,12 +258,8 @@ internal sealed class RoomDialogOverlay
         _password.Value = string.Empty;
         SetStatus(null, isError: true);
 
-        bool join = _operation == RoomOperation.Join;
+        bool join = _operation.Value == RoomOperation.Join;
         _showRoomFields.Value = !join;
-        _passwordPlaceholder.Value = join
-            ? "输入房间密码"
-            : _operation == RoomOperation.Update ? "留空表示不修改" : "留空表示不设密码";
-        _submitLabel.Value = join ? "加入" : _operation == RoomOperation.Create ? "创建并加入" : "保存";
 
         RefreshControls();
         SetOpen(true);
@@ -282,29 +297,30 @@ internal sealed class RoomDialogOverlay
         if (_submitted || _client == null || !_client.IsConnected || _client.IsRoomOperationPending)
             return;
 
+        RoomOperation operation = _operation.Value;
         int maxPlayers = 0;
-        if (_operation != RoomOperation.Join)
+        if (operation != RoomOperation.Join)
         {
             if (string.IsNullOrWhiteSpace(_name.Value))
             {
-                SetStatus("房间名不能为空。", isError: true);
+                SetStatus(L10n.Get("room.validation.name_empty"), isError: true);
                 return;
             }
 
             if (!int.TryParse(_capacity.Value, out maxPlayers) || maxPlayers < 0)
             {
-                SetStatus("人数上限必须是非负整数，0 表示不限。", isError: true);
+                SetStatus(L10n.Get("room.validation.invalid_capacity"), isError: true);
                 return;
             }
         }
 
         _submitted = true;
-        SetStatus("正在等待服务器确认…", isError: false);
+        SetStatus(L10n.Get("room.status.waiting_server"), isError: false);
         RefreshControls();
 
-        if (_operation == RoomOperation.Create)
+        if (operation == RoomOperation.Create)
             _client.CreateRoom(_name.Value, _password.Value, maxPlayers);
-        else if (_operation == RoomOperation.Join)
+        else if (operation == RoomOperation.Join)
             _client.JoinRoom(_roomId, _password.Value);
         else
         {
@@ -317,9 +333,7 @@ internal sealed class RoomDialogOverlay
 
     private void RefreshControls()
     {
-        bool editable = !_submitted;
-        _editable.Value = editable;
-        _cancelLabel.Value = editable ? "取消" : "关闭";
+        _editable.Value = !_submitted;
     }
 
     private void SetStatus(string message, bool isError)
@@ -332,7 +346,7 @@ internal sealed class RoomDialogOverlay
 
     private void OnCompleted(RoomOperationResult result)
     {
-        if (!IsOpen || !_submitted || result.Operation != _operation)
+        if (!IsOpen || !_submitted || result.Operation != _operation.Value)
             return;
 
         if (result.Error == RoomError.Busy && _client.IsRoomOperationPending)
@@ -354,7 +368,7 @@ internal sealed class RoomDialogOverlay
             return;
 
         RoomInfo room = _client.CurrentRoom;
-        if (room == null || (_operation == RoomOperation.Update && (room.Id != _roomId || room.OwnerPlayerId != _client.LocalPlayer.Id)))
+        if (room == null || (_operation.Value == RoomOperation.Update && (room.Id != _roomId || room.OwnerPlayerId != _client.LocalPlayer.Id)))
             Close();
     }
 

@@ -4,6 +4,7 @@ using BepInEx;
 using FluentUGUI.Core;
 using FluentUGUI.Reactive;
 using FluentUGUI.Theme;
+using GOILauncher.Multiplayer.Localization;
 using GOILauncher.Multiplayer.Updating;
 using UnityEngine;
 using static FluentUGUI.UI;
@@ -20,14 +21,14 @@ internal sealed class AboutPage
     private const string ReleasesUrl = "https://github.com/Zonakkis/GOILauncher.Multiplayer/releases";
     private const string IssuesUrl = "https://github.com/Zonakkis/GOILauncher.Multiplayer/issues";
 
-    private static readonly (string Name, string Role)[] Credits =
+    private static readonly (string Name, string RoleKey)[] Credits =
     [
-        ("Autofac", "依赖注入库"),
-        ("NLog", "兼容性极好的日志库"),
-        ("LiteNetLib", "轻量可靠的 UDP 网络传输库"),
-        ("Oxide.GettingOverItMP", "经典 GOI 联机 Mod，部分功能参考该项目"),
-        ("BepInEx", "桌面端Mod框架"),
-        ("MGC Modpack", "安卓端Mod框架"),
+        ("Autofac", "about.credits.autofac"),
+        ("NLog", "about.credits.nlog"),
+        ("LiteNetLib", "about.credits.litenetlib"),
+        ("Oxide.GettingOverItMP", "about.credits.oxide_mp"),
+        ("BepInEx", "about.credits.bepinex"),
+        ("MGC Modpack", "about.credits.mgc"),
     ];
 
     private readonly DesktopUpdateService _updateService;
@@ -49,13 +50,13 @@ internal sealed class AboutPage
         return FluentUGUI.UI.ScrollView(spacing: 20f, padding: Insets.LTRB(0f, 2f, 2f, 10f), children:
         [
             BuildSection(
-                header: Label("版本信息").Heading(),
+                header: Label(L10n.Text("about.section.version")).Heading(),
                 card: BuildOverviewCard()),
             BuildSection(
-                header: Label("项目信息").Heading(),
+                header: Label(L10n.Text("about.section.project")).Heading(),
                 card: BuildLinksCard()),
             BuildSection(
-                header: Label("鸣谢").Heading(),
+                header: Label(L10n.Text("about.section.credits")).Heading(),
                 card: BuildCreditsCard()),
         ]).Fill();
     }
@@ -77,8 +78,8 @@ internal sealed class AboutPage
 
         Computed<bool> canCheck = _updateService.Phase.Select(p => p != UpdatePhase.Checking);
 
-        Computed<string> checkButtonText = _updateService.Phase.Select(p =>
-            p == UpdatePhase.Checking ? "检查中..." : "检查更新");
+        Computed<string> checkButtonText = Signal.Combine(_updateService.Phase, L10n.Language, (p, _) =>
+            L10n.Get(p == UpdatePhase.Checking ? "about.updates.checking" : "about.updates.check"));
 
         Computed<bool> showReleaseNotesButton = Signal.Combine(
             _updateService.Phase,
@@ -104,7 +105,7 @@ internal sealed class AboutPage
                     Column(spacing: 4f, children:
                     [
                         Label(MyPluginInfo.PLUGIN_NAME).Heading(),
-                        Label("跨平台的Getting Over It联机Mod")
+                        Label(L10n.Text("about.tagline"))
                             .Small()
                             .Secondary()
                             .Wrap(),
@@ -125,7 +126,7 @@ internal sealed class AboutPage
                 [
                     Column(spacing: 4f, children:
                     [
-                        Label("版本更新").Bold(),
+                        Label(L10n.Text("about.updates.title")).Bold(),
                         Label(Val<string>.From(_updateService.StatusText))
                             .Small()
                             .Color(statusColor)
@@ -133,22 +134,22 @@ internal sealed class AboutPage
                     ]).Flex(1),
                     Button(checkButtonText, OnCheckUpdatesClicked)
                         .Enabled(canCheck)
-                        .Size(96f, 34f)
+                        .Size(124f, 34f)
                         .Visible(showCheckButton),
-                    Button("更新日志", OnOpenAvailableReleaseClicked)
-                        .Size(96f, 34f)
+                    Button(L10n.Text("about.updates.release_notes"), OnOpenAvailableReleaseClicked)
+                        .Size(116f, 34f)
                         .Visible(showReleaseNotesButton),
-                    Button("更新", OnDownloadUpdateClicked)
+                    Button(L10n.Text("about.updates.update"), OnDownloadUpdateClicked)
                         .Confirm()
-                        .Size(80f, 34f)
+                        .Size(88f, 34f)
                         .Visible(showUpdateButton),
-                    Button("前往下载", OnOpenAvailableReleaseClicked)
+                    Button(L10n.Text("about.updates.manual_download"), OnOpenAvailableReleaseClicked)
                         .Primary()
-                        .Size(96f, 34f)
+                        .Size(108f, 34f)
                         .Visible(showManualDownloadButton),
-                    Button("重启游戏", OnQuitToApplyClicked)
+                    Button(L10n.Text("about.updates.restart_game"), OnQuitToApplyClicked)
                         .Confirm()
-                        .Size(128f, 34f)
+                        .Size(136f, 34f)
                         .Visible(showRestartButton),
                 ]),
                 Divider(),
@@ -156,10 +157,10 @@ internal sealed class AboutPage
                 [
                     Column(spacing: 4f, children:
                     [
-                        Label("环境诊断").Bold()
+                        Label(L10n.Text("about.diagnostics.title")).Bold()
                     ]).Flex(1),
-                    Button("复制诊断信息", CopyDiagnosticInfo)
-                        .Size(116f, 34f),
+                    Button(L10n.Text("about.diagnostics.copy"), CopyDiagnosticInfo)
+                        .Size(144f, 34f),
                 ]),
             ])).Border(1f);
     }
@@ -172,16 +173,16 @@ internal sealed class AboutPage
             [
                 Row(spacing: 10f, children:
                 [
-                    Button("GitHub 仓库", () => OpenExternalUrl(RepoUrl, "GitHub 仓库"))
+                    Button(L10n.Text("about.link.github"), () => OpenExternalUrl(RepoUrl, "about.link.github"))
                         .Height(36f)
                         .Flex(1),
-                    Button("在线文档", () => OpenExternalUrl(DocsUrl, "在线文档"))
+                    Button(L10n.Text("about.link.docs"), () => OpenExternalUrl(DocsUrl, "about.link.docs"))
                         .Height(36f)
                         .Flex(1),
-                    Button("更新日志", () => OpenExternalUrl(ReleasesUrl, "更新日志"))
+                    Button(L10n.Text("about.link.releases"), () => OpenExternalUrl(ReleasesUrl, "about.link.releases"))
                         .Height(36f)
                         .Flex(1),
-                    Button("反馈问题", () => OpenExternalUrl(IssuesUrl, "问题反馈页"))
+                    Button(L10n.Text("about.link.issues"), () => OpenExternalUrl(IssuesUrl, "about.link.issues_label"))
                         .Height(36f)
                         .Flex(1),
                 ]),
@@ -193,18 +194,18 @@ internal sealed class AboutPage
         UiNode[] children = new UiNode[2 + Credits.Length];
         children[0] = Row(spacing: 16f, crossAlign: CrossAxisAlign.Center, children:
         [
-            Label("作者与开源协议").Bold().Flex(1),
+            Label(L10n.Text("about.credits.author_license")).Bold().Flex(1),
             Label("Zonakkis · MIT License").Secondary(),
         ]);
         children[1] = Divider();
 
         for (int i = 0; i < Credits.Length; i++)
         {
-            (string name, string role) = Credits[i];
+            (string name, string roleKey) = Credits[i];
             children[2 + i] = Row(spacing: 16f, crossAlign: CrossAxisAlign.Center, children:
             [
                 Label(name).Bold().Width(190f),
-                Label(role).Small().Secondary().Wrap().Flex(1),
+                Label(L10n.Text(roleKey)).Small().Secondary().Wrap().Flex(1),
             ]);
         }
 
@@ -238,26 +239,27 @@ internal sealed class AboutPage
         if (string.IsNullOrWhiteSpace(url))
             url = ReleasesUrl;
 
-        OpenExternalUrl(url, "更新日志");
+        OpenExternalUrl(url, "about.updates.release_notes");
     }
 
     private void OnQuitToApplyClicked()
     {
-        _showToast("正在退出游戏，下次启动将自动安装更新...");
+        _showToast(L10n.Get("about.toast.quitting_to_update"));
         Application.Quit();
     }
 
-    private void OpenExternalUrl(string url, string label)
+    private void OpenExternalUrl(string url, string labelKey)
     {
+        string label = L10n.Get(labelKey);
         try
         {
             Application.OpenURL(url);
-            _showToast($"已在浏览器中打开{label}");
+            _showToast(L10n.Format("about.toast.opened_url", label));
         }
         catch (Exception ex)
         {
             Plugin.Logger?.LogWarning($"Failed to open URL '{url}': {ex.Message}");
-            _showToast($"无法打开{label}，请手动访问");
+            _showToast(L10n.Format("about.toast.open_url_failed", label));
         }
     }
 
@@ -277,12 +279,12 @@ internal sealed class AboutPage
             sb.AppendLine($"OS: {SystemInfo.operatingSystem}");
 
             GUIUtility.systemCopyBuffer = sb.ToString().TrimEnd();
-            _showToast("已复制诊断信息到剪贴板");
+            _showToast(L10n.Get("about.toast.diagnostics_copied"));
         }
         catch (Exception ex)
         {
             Plugin.Logger?.LogWarning("Failed to copy diagnostic info: " + ex.Message);
-            _showToast("复制诊断信息失败");
+            _showToast(L10n.Get("about.toast.diagnostics_copy_failed"));
         }
     }
 }

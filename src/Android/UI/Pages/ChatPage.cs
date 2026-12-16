@@ -6,6 +6,7 @@ using FluentUGUI.Reactive;
 using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.Android.Config;
 using GOILauncher.Multiplayer.Client.Models;
+using GOILauncher.Multiplayer.Localization;
 using GOILauncher.Multiplayer.Unity;
 using UnityEngine;
 using UnityEngine.UI;
@@ -24,8 +25,8 @@ internal sealed class ChatPage
     private IMultiplayerClient _client;
     private ScrollRect _scrollRect;
 
-    private readonly Signal<string> _roomBadge = Signal.Of("未启用");
-    private readonly Signal<string> _emptyMessage = Signal.Of("联机未启用");
+    private readonly Signal<string> _roomBadge = Signal.Of(string.Empty);
+    private readonly Signal<string> _emptyMessage = Signal.Of(string.Empty);
     private readonly ReactiveList<Message> _messages = new();
     private readonly Signal<string> _inputText = Signal.Of(string.Empty);
     private readonly Signal<bool> _inputReadOnly = Signal.Of(true);
@@ -47,7 +48,7 @@ internal sealed class ChatPage
         [
             Row(spacing: 16f, crossAlign: CrossAxisAlign.Center, children:
             [
-                Label("房间聊天").Heading().Width(150f),
+                Label(L10n.Text("android.nav.chat")).Heading().Width(180f),
                 Label(_roomBadge).Size(23).Secondary().Align(TextAnchor.MiddleRight).Truncate().Flex(1),
             ]).Height(50f),
 
@@ -70,7 +71,7 @@ internal sealed class ChatPage
 
             Row(spacing: 14f, crossAlign: CrossAxisAlign.Center, children:
             [
-                TextInput(_inputText, placeholder: "输入聊天内容...")
+                TextInput(_inputText, placeholder: L10n.Text("android.chat.placeholder"))
                     .NoBorder()
                     .Radius(18f)
                     .Padding(Insets.Symmetric(18f, 6f))
@@ -78,7 +79,7 @@ internal sealed class ChatPage
                     .Height(62f)
                     .Flex(1),
 
-                Button("发送", OnSendClicked)
+                Button(L10n.Text("chat.send"), OnSendClicked)
                     .Primary()
                     .FontSize(25)
                     .Radius(22f)
@@ -131,13 +132,13 @@ internal sealed class ChatPage
     {
         bool canSend = _client != null && _client.IsConnected && _client.CurrentRoom != null;
         if (_client == null)
-            _roomBadge.Value = "未启用";
+            _roomBadge.Value = L10n.Get("android.status.disabled_short");
         else if (!_client.IsConnected)
-            _roomBadge.Value = "未连接";
+            _roomBadge.Value = L10n.Get("android.status.not_connected_short");
         else if (_client.CurrentRoom == null)
-            _roomBadge.Value = "正在进入房间...";
+            _roomBadge.Value = L10n.Get("android.chat.entering_room");
         else
-            _roomBadge.Value = $"当前房间：{_client.CurrentRoom.Name}";
+            _roomBadge.Value = L10n.Format("player.current_room", RoomUiText.RoomName(_client.CurrentRoom));
 
         _inputReadOnly.Value = !canSend;
         _canSend.Value = canSend;
@@ -148,8 +149,11 @@ internal sealed class ChatPage
     {
         MessageType type = message != null ? message.Type : MessageType.Player;
         Computed<Color> color = _theme.Select(t => ResolveMessageColor(type, t));
+        Val<string> text = ChatHudOverlay.NeedsLocalization(message)
+            ? L10n.Language.Select(_ => FormatMessage(message))
+            : new Val<string>(FormatMessage(message));
 
-        return Label(FormatMessage(message))
+        return Label(text)
             .Size(24)
             .Color(color)
             .Align(TextAnchor.UpperLeft)
@@ -178,11 +182,11 @@ internal sealed class ChatPage
     private void RefreshEmptyState()
     {
         if (_client == null)
-            _emptyMessage.Value = "联机未启用";
+            _emptyMessage.Value = L10n.Get("common.module_not_enabled");
         else if (!_client.IsConnected && _messages.Count == 0)
-            _emptyMessage.Value = "未连接到服务器，连接后可与房间内玩家聊天。";
+            _emptyMessage.Value = L10n.Get("android.chat.empty.not_connected");
         else if (_messages.Count == 0)
-            _emptyMessage.Value = "暂无聊天消息";
+            _emptyMessage.Value = L10n.Get("android.chat.empty.none");
         else
             _emptyMessage.Value = string.Empty;
     }
@@ -201,7 +205,7 @@ internal sealed class ChatPage
     {
         if (_client == null || !_client.IsConnected || _client.CurrentRoom == null)
         {
-            _showToast?.Invoke("尚未进入房间，无法发送消息");
+            _showToast?.Invoke(L10n.Get("android.chat.toast.not_in_room"));
             return;
         }
 
@@ -255,16 +259,17 @@ internal sealed class ChatPage
             return string.Empty;
 
         string time = message.DateTime.ToString("HH:mm:ss");
+        string body = ChatHudOverlay.ResolveMessageBody(message);
         switch (message.Type)
         {
             case MessageType.Player:
-                return $"[{time}] {message.Sender}: {message.Content}";
+                return $"[{time}] {message.Sender}: {body}";
             case MessageType.Server:
-                return $"[{time}] [服务器] {message.Content}";
+                return $"[{time}] [{L10n.Get("chat.sender.server")}] {body}";
             case MessageType.System:
-                return $"[{time}] [系统] {message.Content}";
+                return $"[{time}] [{L10n.Get("chat.sender.system")}] {body}";
             default:
-                return $"[{time}] {message.Content}";
+                return $"[{time}] {body}";
         }
     }
 

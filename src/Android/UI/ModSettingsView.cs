@@ -1,4 +1,5 @@
 using System;
+using GOILauncher.Multiplayer.Localization;
 using MGC.Managers;
 using MGC.UI;
 using MGC.UI.Controls;
@@ -10,7 +11,7 @@ namespace GOILauncher.Multiplayer.Android.UI;
 /// MGC 模组设置页中的简洁入口：展示当前联机状态并提供「打开联机面板」按钮；
 /// 详细的连接与房间管理都在独立浮窗 <see cref="MultiplayerPanel"/> 中完成。
 /// </summary>
-public sealed class ModSettingsView
+public sealed class ModSettingsView : IDisposable
 {
     private readonly Func<bool> _isLoaded;
     private readonly Func<string> _getStatusSummary;
@@ -19,6 +20,8 @@ public sealed class ModSettingsView
     private GameObject _entryGroup;
     private string _initErrorSummary;
     private string _initErrorFull;
+    private bool _languageSubscribed;
+    private bool _disposed;
 
     public ModSettingsView(Func<bool> isLoaded, Func<string> getStatusSummary, Action openPanel)
     {
@@ -29,11 +32,18 @@ public sealed class ModSettingsView
 
     public void Build(Transform parent)
     {
-        if (parent == null)
+        if (parent == null || _disposed)
             return;
 
-        UIControls.CreateCategoryTitle(parent, "多人联机", 40);
+        UIControls.CreateCategoryTitle(parent, L10n.Get("android.mod.title"), 40);
         _entryGroup = UIControls.CreateValueContentVertical(parent);
+
+        if (!_languageSubscribed)
+        {
+            L10n.LanguageChanged += OnLanguageChanged;
+            _languageSubscribed = true;
+        }
+
         Refresh();
     }
 
@@ -56,7 +66,7 @@ public sealed class ModSettingsView
 
     public void Refresh()
     {
-        if (_entryGroup == null)
+        if (_disposed || _entryGroup == null)
             return;
 
         Transform container = _entryGroup.transform;
@@ -68,24 +78,44 @@ public sealed class ModSettingsView
         {
             if (!string.IsNullOrEmpty(_initErrorSummary))
             {
-                UIControls.CreateContentText(container, "状态：MultiplayerCore 初始化失败", 30, AndroidTheme.TextDanger);
+                UIControls.CreateContentText(container, L10n.Get("android.mod_settings.status_init_failed"), 30, AndroidTheme.TextDanger);
                 UIControls.CreateContentText(container, _initErrorSummary, 22, AndroidTheme.TextDanger);
-                UIControls.CreateButton(container, "复制完整错误日志", OnCopyInitErrorClicked);
+                UIControls.CreateButton(container, L10n.Get("android.mod_settings.copy_error"), OnCopyInitErrorClicked);
                 return;
             }
 
-            UIControls.CreateContentText(container, "状态：联机模块未启用，请先点击上方开关开启。", 28, secondary);
+            UIControls.CreateContentText(container, L10n.Get("android.mod_settings.status_disabled"), 28, secondary);
             return;
         }
 
         string summary = _getStatusSummary();
-        UIControls.CreateContentText(container, "状态：" + summary, 30);
-        UIControls.CreateButton(container, "打开联机面板", () => _openPanel());
+        UIControls.CreateContentText(container, L10n.Format("android.mod_settings.status_line", summary), 30);
+        UIControls.CreateButton(container, L10n.Get("android.mod_settings.open_panel"), () => _openPanel());
         UIControls.CreateContentText(
             container,
-            "提示：可在 MGC 设置 → 快捷键 中绑定「联机面板」，游戏内一键唤出。",
+            L10n.Get("android.mod_settings.shortcut_hint"),
             24,
             secondary);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        if (_languageSubscribed)
+        {
+            L10n.LanguageChanged -= OnLanguageChanged;
+            _languageSubscribed = false;
+        }
+
+        _entryGroup = null;
+    }
+
+    private void OnLanguageChanged(string _)
+    {
+        Refresh();
     }
 
     private void OnCopyInitErrorClicked()
@@ -94,7 +124,7 @@ public sealed class ModSettingsView
             return;
 
         GUIUtility.systemCopyBuffer = _initErrorFull;
-        ToastStack.Show("已复制完整错误日志到剪贴板");
+        ToastStack.Show(L10n.Get("android.mod_settings.error_copied"));
     }
 
     private static void ClearChildren(Transform parent)

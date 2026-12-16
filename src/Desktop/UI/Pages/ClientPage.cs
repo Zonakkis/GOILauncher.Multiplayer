@@ -5,6 +5,7 @@ using FluentUGUI.Core;
 using FluentUGUI.Reactive;
 using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.Core.Data.Models;
+using GOILauncher.Multiplayer.Localization;
 using GOILauncher.Multiplayer.UI.Config;
 using GOILauncher.Multiplayer.Unity;
 using UnityEngine;
@@ -36,7 +37,7 @@ internal sealed class ClientPage
 
     private readonly ReactiveList<RoomInfo> _rooms = new();
     private readonly Signal<int?> _currentRoomId = Signal.Of<int?>(null);
-    private readonly Signal<string> _emptyMessage = Signal.Of("联机未启用");
+    private readonly Signal<string> _emptyMessageKey = Signal.Of("common.module_not_enabled");
     private readonly Signal<bool> _canOperateRooms = Signal.Of(false);
     private readonly Signal<bool> _showEditRoom = Signal.Of(false);
 
@@ -117,7 +118,9 @@ internal sealed class ClientPage
 
     public UiNode Build()
     {
-        Computed<bool> hasEmptyMessage = _emptyMessage.Select(m => !string.IsNullOrEmpty(m));
+        Computed<bool> hasEmptyMessage = _emptyMessageKey.Select(k => !string.IsNullOrEmpty(k));
+        Computed<string> emptyMessage = Signal.Combine(_emptyMessageKey, L10n.Language, (key, _) =>
+            string.IsNullOrEmpty(key) ? string.Empty : L10n.Get(key));
 
         return Column(spacing: 14f, children:
         [
@@ -126,18 +129,18 @@ internal sealed class ClientPage
             [
                 Row(spacing: 8f, crossAlign: CrossAxisAlign.Center, children:
                 [
-                    Label("房间列表").Heading().Flex(1),
-                    Button("创建房间", () => _roomDialog.ShowCreate())
+                    Label(L10n.Text("room.list")).Heading().Flex(1),
+                    Button(L10n.Text("room.create"), () => _roomDialog.ShowCreate())
                         .Confirm()
                         .Enabled(_canOperateRooms)
-                        .Size(96f, 34f),
-                    Button("房间设置", () => _roomDialog.ShowEdit())
+                        .Size(116f, 34f),
+                    Button(L10n.Text("room.settings"), () => _roomDialog.ShowEdit())
                         .Enabled(_canOperateRooms)
                         .Visible(_showEditRoom)
-                        .Size(92f, 34f),
-                    Button("刷新", OnRefreshClicked)
+                        .Size(124f, 34f),
+                    Button(L10n.Text("common.refresh"), OnRefreshClicked)
                         .Enabled(_canOperateRooms)
-                        .Size(68f, 34f),
+                        .Size(84f, 34f),
                 ]),
 
                 // 表头行
@@ -147,9 +150,9 @@ internal sealed class ClientPage
                     crossAlign: CrossAxisAlign.Center,
                     children:
                     [
-                        Label("房间名").Small().Secondary().Flex(1),
-                        Label("状态").Small().Secondary().Align(TextAnchor.MiddleCenter).Width(StatusColumnWidth),
-                        Label("人数").Small().Secondary().Align(TextAnchor.MiddleCenter).Width(CountColumnWidth),
+                        Label(L10n.Text("room.col.name")).Small().Secondary().Flex(1),
+                        Label(L10n.Text("room.col.status")).Small().Secondary().Align(TextAnchor.MiddleCenter).Width(StatusColumnWidth),
+                        Label(L10n.Text("room.col.players")).Small().Secondary().Align(TextAnchor.MiddleCenter).Width(CountColumnWidth),
                         Label(string.Empty).Width(ActionColumnWidth),
                     ]),
 
@@ -157,7 +160,7 @@ internal sealed class ClientPage
 
                 FluentUGUI.UI.ScrollView(spacing: 4f, padding: Insets.V(2f), children:
                 [
-                    Label(_emptyMessage)
+                    Label(emptyMessage)
                         .Secondary()
                         .Align(TextAnchor.MiddleCenter)
                         .Height(80f)
@@ -171,22 +174,22 @@ internal sealed class ClientPage
             // 下段：连接配置（平铺固定在底部）
             Column(spacing: 10f, children:
             [
-                Label("连接").Heading(),
+                Label(L10n.Text("client.connection")).Heading(),
                 Row(spacing: 12f, crossAlign: CrossAxisAlign.Center, children:
                 [
-                    Label("名字").Secondary().Width(84f),
+                    Label(L10n.Text("client.player_name")).Secondary().Width(116f),
                     TextInput(_playerName)
                         .ReadOnly(_connectionReadOnly)
                         .Flex(1),
                 ]),
                 Row(spacing: 12f, crossAlign: CrossAxisAlign.Center, children:
                 [
-                    Label("服务器地址").Secondary().Width(84f),
+                    Label(L10n.Text("client.server_address")).Secondary().Width(116f),
                     TextInput(_serverHost, placeholder: MultiplayerSettings.DefaultClientHost)
                         .ReadOnly(_connectionReadOnly)
                         .Flex(1),
                     Gap(4f),
-                    Label("端口").Secondary().Align(TextAnchor.MiddleRight).Width(44f),
+                    Label(L10n.Text("client.port")).Secondary().Align(TextAnchor.MiddleRight).Width(52f),
                     TextInput(_serverPort, placeholder: PortInputHelper.FormatPort(MultiplayerSettings.DefaultClientPort))
                         .IntegerOnly()
                         .MaxLength(5)
@@ -196,8 +199,8 @@ internal sealed class ClientPage
                 Gap(2f),
                 Row(spacing: 12f, children:
                 [
-                    Button("连接", OnConnectClicked).Confirm().Enabled(_canConnect).Flex(1),
-                    Button("断开", OnDisconnectClicked).Danger().Enabled(_canDisconnect).Flex(1),
+                    Button(L10n.Text("client.connect"), OnConnectClicked).Confirm().Enabled(_canConnect).Flex(1),
+                    Button(L10n.Text("client.disconnect"), OnDisconnectClicked).Danger().Enabled(_canDisconnect).Flex(1),
                 ]),
             ]),
         ]).Fill();
@@ -213,10 +216,14 @@ internal sealed class ClientPage
         Computed<Color> nameColor = Signal.Combine(isCurrent, _theme, (curr, t) =>
             curr ? t.Primary : t.TextPrimary);
 
-        Computed<string> statusText = isCurrent.Select(curr =>
-            curr ? "当前房间"
-            : room.IsFull ? "已满"
-            : room.HasPassword ? "有密码"
+        Val<string> roomName = room.IsLobby
+            ? L10n.Text("room.lobby_name")
+            : new Val<string>(room.Name);
+
+        Computed<string> statusText = Signal.Combine(isCurrent, L10n.Language, (curr, _) =>
+            curr ? L10n.Get("room.status.current")
+            : room.IsFull ? L10n.Get("room.status.full")
+            : room.HasPassword ? L10n.Get("room.status.password")
             : string.Empty);
 
         Computed<Color> statusColor = Signal.Combine(isCurrent, _theme, (curr, t) =>
@@ -231,7 +238,7 @@ internal sealed class ClientPage
             padding: Insets.Symmetric(12f, 6f),
             child: Row(spacing: 10f, crossAlign: CrossAxisAlign.Center, children:
             [
-                Label(room.Name)
+                Label(roomName)
                     .Color(nameColor)
                     .Truncate()
                     .Flex(1),
@@ -247,7 +254,7 @@ internal sealed class ClientPage
                 // 固定宽度操作槽：隐藏按钮时仍占位，确保与表头对齐。
                 Stack(children:
                 [
-                    Button("加入", () => OnJoinClicked(room))
+                    Button(L10n.Text("room.join"), () => OnJoinClicked(room))
                         .Confirm()
                         .Enabled(_canOperateRooms)
                         .Visible(showJoin)
@@ -298,10 +305,10 @@ internal sealed class ClientPage
         _canOperateRooms.Value = CanOperateRooms;
         _showEditRoom.Value = current != null && !current.IsLobby && current.OwnerPlayerId == _client.LocalPlayer.Id;
 
-        _emptyMessage.Value = !loaded
-            ? "联机未启用"
+        _emptyMessageKey.Value = !loaded
+            ? "common.module_not_enabled"
             : !_client.IsConnected
-                ? "未连接到服务器"
+                ? "client.not_connected"
                 : string.Empty;
     }
 
@@ -365,7 +372,7 @@ internal sealed class ClientPage
         string playerName = (_playerName.Value ?? string.Empty).Trim();
         if (string.IsNullOrWhiteSpace(playerName))
         {
-            _showToast("名字不能为空");
+            _showToast(L10n.Get("client.toast.name_required"));
             RefreshState();
             return;
         }
@@ -394,13 +401,13 @@ internal sealed class ClientPage
         try
         {
             _client.Connect(serverHost, serverPort, playerName);
-            _showToast($"正在连接 {serverHost}:{serverPort}");
+            _showToast(L10n.Format("client.toast.connecting", serverHost, serverPort));
         }
         catch (Exception ex)
         {
             _isConnecting = false;
             Plugin.Logger.LogError("Failed to connect to server: " + ex);
-            _showToast($"连接失败: {ex.Message}");
+            _showToast(L10n.Format("client.toast.connect_failed", ex.Message));
             RefreshState();
         }
     }
@@ -422,7 +429,7 @@ internal sealed class ClientPage
         {
             _disconnectRequested = false;
             Plugin.Logger.LogError("Failed to disconnect from server: " + ex);
-            _showToast($"断开失败: {ex.Message}");
+            _showToast(L10n.Format("client.toast.disconnect_failed", ex.Message));
             RefreshState();
         }
     }
@@ -431,7 +438,7 @@ internal sealed class ClientPage
     {
         _isConnecting = false;
         _disconnectRequested = false;
-        _showToast($"已连接 {_lastServerHost}:{_lastServerPort}");
+        _showToast(L10n.Format("client.toast.connected", _lastServerHost, _lastServerPort));
         RefreshState();
     }
 
@@ -443,11 +450,11 @@ internal sealed class ClientPage
         _disconnectRequested = false;
 
         if (wasDisconnectRequested)
-            _showToast("已断开连接");
+            _showToast(L10n.Get("client.toast.disconnected"));
         else if (wasConnecting)
-            _showToast($"连接失败: {reason}");
+            _showToast(L10n.Format("client.toast.connect_failed", reason));
         else
-            _showToast($"连接已断开: {reason}");
+            _showToast(L10n.Format("client.toast.disconnected_reason", reason));
 
         PopulateRoomList();
         RefreshState();

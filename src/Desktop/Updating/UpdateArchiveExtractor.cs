@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.IO.Compression;
+using GOILauncher.Multiplayer.Localization;
 
 namespace GOILauncher.Multiplayer.Updating;
 
@@ -12,9 +13,9 @@ internal static class UpdateArchiveExtractor
     public static void ExtractPluginPayload(string zipPath, string stageDir, string entryDllName = UpdatePendingContract.EntryDllName)
     {
         if (string.IsNullOrWhiteSpace(zipPath) || !File.Exists(zipPath))
-            throw new FileNotFoundException("更新压缩包不存在。", zipPath);
+            throw new FileNotFoundException(L10n.Get("updater.archive.not_found"), zipPath);
         if (string.IsNullOrWhiteSpace(stageDir))
-            throw new ArgumentException("暂存目录不能为空。", nameof(stageDir));
+            throw new ArgumentException(L10n.Get("updater.archive.stage_empty"), nameof(stageDir));
 
         if (Directory.Exists(stageDir))
             Directory.Delete(stageDir, recursive: true);
@@ -30,7 +31,7 @@ internal static class UpdateArchiveExtractor
             // 定位包含主插件 DLL 的前缀目录（兼容 BepInEx/plugins/GOILauncher.Multiplayer/ 与平铺压缩包）。
             string payloadPrefix = FindPayloadPrefix(archive, entryDllName);
             if (payloadPrefix == null)
-                throw new InvalidDataException($"更新包中未找到主程序集 {entryDllName}。");
+                throw new InvalidDataException(L10n.Format("updater.archive.missing_entry", entryDllName));
 
             int extractedCount = 0;
             foreach (ZipArchiveEntry entry in archive.Entries)
@@ -47,13 +48,13 @@ internal static class UpdateArchiveExtractor
                     continue;
 
                 if (ContainsTraversalSegment(relativePath))
-                    throw new InvalidDataException($"更新包包含非法路径: {entry.FullName}");
+                    throw new InvalidDataException(L10n.Format("updater.archive.invalid_path", entry.FullName));
 
                 string destinationPath = Path.GetFullPath(
                     Path.Combine(stageDir, relativePath.Replace('/', Path.DirectorySeparatorChar)));
 
                 if (!destinationPath.StartsWith(normalizedStageRoot, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException($"更新包路径越界: {entry.FullName}");
+                    throw new InvalidDataException(L10n.Format("updater.archive.path_escape", entry.FullName));
 
                 string parentDir = Path.GetDirectoryName(destinationPath);
                 if (!string.IsNullOrEmpty(parentDir))
@@ -67,7 +68,7 @@ internal static class UpdateArchiveExtractor
 
             string entryPath = Path.Combine(stageDir, entryDllName);
             if (extractedCount == 0 || !File.Exists(entryPath) || new FileInfo(entryPath).Length == 0)
-                throw new InvalidDataException($"解压后的暂存目录缺少有效的主程序集 {entryDllName}。");
+                throw new InvalidDataException(L10n.Format("updater.archive.staged_entry_missing", entryDllName));
         }
         catch
         {

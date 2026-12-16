@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using System.Threading.Tasks;
 using FluentUGUI.Reactive;
+using GOILauncher.Multiplayer.Localization;
 
 namespace GOILauncher.Multiplayer.Updating;
 
@@ -66,6 +67,7 @@ internal sealed class DesktopUpdateService : IDisposable
     private readonly Signal<string> _stagedVersion = Signal.Of(string.Empty);
     private readonly Signal<bool> _hasUpdateAttention = Signal.Of(false);
 
+    private Func<string> _statusFormatter = () => string.Empty;
     private bool _disposed;
 
     public ISignal<UpdatePhase> Phase => _phase;
@@ -98,6 +100,7 @@ internal sealed class DesktopUpdateService : IDisposable
         LastApplyResult = LoadLastApplyResult();
 
         InitializeInitialState();
+        L10n.LanguageChanged += OnLanguageChanged;
     }
 
     public void Tick()
@@ -122,7 +125,7 @@ internal sealed class DesktopUpdateService : IDisposable
         string customFeedUrl = _options.GetCustomFeedUrl?.Invoke();
         bool useCustomJsonFeed = !string.IsNullOrWhiteSpace(customFeedUrl);
 
-        SetState(UpdatePhase.Checking, "正在检查更新...");
+        SetState(UpdatePhase.Checking, () => L10n.Get("updater.status.checking"));
         _downloadProgress.Value = 0f;
 
         if (useCustomJsonFeed)
@@ -165,7 +168,7 @@ internal sealed class DesktopUpdateService : IDisposable
         {
             SetState(
                 UpdatePhase.Error,
-                $"未检测到 Preloader 更新器（BepInEx/patchers/{UpdatePendingContract.PatcherDllName}），请手动下载完整压缩包覆盖安装。");
+                () => L10n.Format("updater.error.missing_patcher", UpdatePendingContract.PatcherDllName));
             return;
         }
 
@@ -175,7 +178,7 @@ internal sealed class DesktopUpdateService : IDisposable
         string downloadUrl = GitHubReleaseParser.ApplyMirrorPrefix(release.DownloadUrl, _options.GetMirrorPrefix?.Invoke());
 
         _downloadProgress.Value = 0f;
-        SetState(UpdatePhase.Downloading, $"正在下载 v{release.Version}（0%）...");
+        SetState(UpdatePhase.Downloading, () => L10n.Format("updater.status.downloading", release.Version, 0));
         _options.LogInfo?.Invoke($"Downloading update v{release.Version} from {downloadUrl}");
 
         _http.DownloadFile(
@@ -186,14 +189,14 @@ internal sealed class DesktopUpdateService : IDisposable
             {
                 _downloadProgress.Value = progress;
                 int percent = (int)Math.Round(progress * 100f);
-                _statusText.Value = $"正在下载 v{release.Version}（{percent}%）...";
+                UpdateStatusFormatter(() => L10n.Format("updater.status.downloading", release.Version, percent));
             },
             () => OnDownloadFinished(release, partPath, zipPath),
             error =>
             {
                 _options.LogWarning?.Invoke("Update download failed: " + error);
                 TryDeleteFile(partPath);
-                SetState(UpdatePhase.Error, "下载更新失败：" + error);
+                SetState(UpdatePhase.Error, () => L10n.Format("updater.error.download_failed", error));
             });
     }
 
@@ -203,6 +206,7 @@ internal sealed class DesktopUpdateService : IDisposable
             return;
 
         _disposed = true;
+        L10n.LanguageChanged -= OnLanguageChanged;
         _http.CancelAll();
         _http.Dispose();
     }
@@ -222,10 +226,13 @@ internal sealed class DesktopUpdateService : IDisposable
                     && Directory.Exists(manifest.StageDir))
                 {
                     _stagedVersion.Value = manifest.Version;
-                    string hint = CanAutoApplyOnRestart
-                        ? $"v{manifest.Version} 已下载就绪，重启游戏后自动安装"
-                        : $"v{manifest.Version} 已下载，但缺少 Preloader 更新器，无法在下次启动自动替换";
-                    SetState(UpdatePhase.StagedRestartRequired, hint);
+                    string stagedVerText = manifest.Version;
+                    bool canAutoApply = CanAutoApplyOnRestart;
+                    SetState(
+                        UpdatePhase.StagedRestartRequired,
+                        () => L10n.Format(
+                            canAutoApply ? "updater.status.staged_ready" : "updater.status.staged_no_patcher",
+                            stagedVerText));
                     return;
                 }
             }
@@ -237,23 +244,24 @@ internal sealed class DesktopUpdateService : IDisposable
 
         if (LastApplyResult != null)
         {
+            string applyMessage = LastApplyResult.Message;
             if (LastApplyResult.Success)
             {
-                SetState(UpdatePhase.Idle, $"当前版本 v{_currentVersion} · {LastApplyResult.Message}");
+                SetState(UpdatePhase.Idle, () => L10n.Format("updater.status.current_with_result", _currentVersion, applyMessage));
                 return;
             }
 
-            SetState(UpdatePhase.Error, $"上次自动更新未完成：{LastApplyResult.Message}");
+            SetState(UpdatePhase.Error, () => L10n.Format("updater.status.last_apply_failed", applyMessage));
             return;
         }
 
         if (!CanAutoApplyOnRestart)
         {
-            SetState(UpdatePhase.Idle, $"当前版本 v{_currentVersion} · 未检测到 Preloader 更新器（仅支持检查与手动下载）");
+            SetState(UpdatePhase.Idle, () => L10n.Format("updater.status.current_no_patcher", _currentVersion));
             return;
         }
 
-        SetState(UpdatePhase.Idle, $"当前版本 v{_currentVersion}");
+        SetState(UpdatePhase.Idle, () => L10n.Format("updater.status.current", _currentVersion));
     }
 
     private void OnRedirectCheckResponse(string finalUrl, bool userInitiated)
@@ -267,9 +275,14 @@ internal sealed class DesktopUpdateService : IDisposable
         {
             _options.LogWarning?.Invoke("Failed to parse redirect release URL: " + ex.Message);
             if (userInitiated)
-                SetState(UpdatePhase.Error, "解析版本信息失败：" + ex.Message);
+            {
+                string err = ex.Message;
+                SetState(UpdatePhase.Error, () => L10n.Format("updater.error.parse_failed", err));
+            }
             else
+            {
                 RestoreIdleStatusAfterSilentFailure();
+            }
         }
     }
 
@@ -284,9 +297,14 @@ internal sealed class DesktopUpdateService : IDisposable
         {
             _options.LogWarning?.Invoke("Failed to parse release feed: " + ex.Message);
             if (userInitiated)
-                SetState(UpdatePhase.Error, "解析版本信息失败：" + ex.Message);
+            {
+                string err = ex.Message;
+                SetState(UpdatePhase.Error, () => L10n.Format("updater.error.parse_failed", err));
+            }
             else
+            {
                 RestoreIdleStatusAfterSilentFailure();
+            }
         }
     }
 
@@ -295,7 +313,7 @@ internal sealed class DesktopUpdateService : IDisposable
         if (latest == null || latest.Version <= _currentVersion)
         {
             _availableRelease.Value = null;
-            SetState(UpdatePhase.UpToDate, $"当前已是最新版本（v{_currentVersion}）");
+            SetState(UpdatePhase.UpToDate, () => L10n.Format("updater.status.up_to_date", _currentVersion));
             return;
         }
 
@@ -305,35 +323,40 @@ internal sealed class DesktopUpdateService : IDisposable
             && SemVer.TryParse(_stagedVersion.Value, out SemVer stagedVer)
             && stagedVer == latest.Version)
         {
-            SetState(UpdatePhase.StagedRestartRequired, $"v{latest.Version} 已下载完成，重启游戏后生效");
+            SetState(UpdatePhase.StagedRestartRequired, () => L10n.Format("updater.status.staged_ready_short", latest.Version));
             return;
         }
 
-        string sizeLabel = latest.AssetSizeBytes > 0
-            ? $"（{FormatBytes(latest.AssetSizeBytes)}）"
-            : string.Empty;
-        SetState(UpdatePhase.UpdateAvailable, $"发现新版本 v{latest.Version}{sizeLabel}");
+        if (latest.AssetSizeBytes > 0)
+        {
+            string formattedSize = FormatBytes(latest.AssetSizeBytes);
+            SetState(UpdatePhase.UpdateAvailable, () => L10n.Format("updater.status.available_with_size", latest.Version, formattedSize));
+        }
+        else
+        {
+            SetState(UpdatePhase.UpdateAvailable, () => L10n.Format("updater.status.available", latest.Version));
+        }
     }
 
     private void OnCheckError(string error, bool userInitiated)
     {
         _options.LogWarning?.Invoke("Update check failed: " + error);
         if (userInitiated)
-            SetState(UpdatePhase.Error, "检查更新失败：" + error);
+            SetState(UpdatePhase.Error, () => L10n.Format("updater.error.check_failed", error));
         else
             RestoreIdleStatusAfterSilentFailure();
     }
 
     private void OnDownloadFinished(ReleaseUpdateInfo release, string partPath, string zipPath)
     {
-        SetState(UpdatePhase.Extracting, $"正在校验并解压 v{release.Version}...");
+        SetState(UpdatePhase.Extracting, () => L10n.Format("updater.status.extracting", release.Version));
 
         Task.Run(() =>
         {
             try
             {
                 if (!File.Exists(partPath) || new FileInfo(partPath).Length == 0)
-                    throw new IOException("下载的安装包为空或丢失。");
+                    throw new IOException(L10n.Get("updater.error.empty_download"));
 
                 if (File.Exists(zipPath))
                     File.Delete(zipPath);
@@ -365,9 +388,10 @@ internal sealed class DesktopUpdateService : IDisposable
                 {
                     _stagedVersion.Value = manifest.Version;
                     _downloadProgress.Value = 1f;
+                    string stagedVerText = manifest.Version;
                     SetState(
                         UpdatePhase.StagedRestartRequired,
-                        $"v{manifest.Version} 已下载就绪，重启游戏后自动安装");
+                        () => L10n.Format("updater.status.staged_ready", stagedVerText));
                     _options.LogInfo?.Invoke($"Update v{manifest.Version} staged at {stageDir}.");
                 });
             }
@@ -377,7 +401,8 @@ internal sealed class DesktopUpdateService : IDisposable
                 EnqueueMainThread(() =>
                 {
                     _options.LogWarning?.Invoke("Failed to stage downloaded update: " + ex.Message);
-                    SetState(UpdatePhase.Error, "解压更新包失败：" + ex.Message);
+                    string err = ex.Message;
+                    SetState(UpdatePhase.Error, () => L10n.Format("updater.error.extract_failed", err));
                 });
             }
         });
@@ -399,17 +424,32 @@ internal sealed class DesktopUpdateService : IDisposable
     {
         if (!string.IsNullOrEmpty(_stagedVersion.Value))
         {
-            SetState(UpdatePhase.StagedRestartRequired, $"v{_stagedVersion.Value} 已下载就绪，重启游戏后自动安装");
+            string stagedVerText = _stagedVersion.Value;
+            SetState(UpdatePhase.StagedRestartRequired, () => L10n.Format("updater.status.staged_ready", stagedVerText));
             return;
         }
 
-        SetState(UpdatePhase.Idle, $"当前版本 v{_currentVersion}");
+        SetState(UpdatePhase.Idle, () => L10n.Format("updater.status.current", _currentVersion));
     }
 
-    private void SetState(UpdatePhase phase, string statusText)
+    private void OnLanguageChanged(string _)
+    {
+        if (_disposed || _statusFormatter == null)
+            return;
+
+        _statusText.Value = _statusFormatter();
+    }
+
+    private void UpdateStatusFormatter(Func<string> statusFormatter)
+    {
+        _statusFormatter = statusFormatter ?? (() => string.Empty);
+        _statusText.Value = _statusFormatter();
+    }
+
+    private void SetState(UpdatePhase phase, Func<string> statusFormatter)
     {
         _phase.Value = phase;
-        _statusText.Value = statusText;
+        UpdateStatusFormatter(statusFormatter);
         _hasUpdateAttention.Value = phase is UpdatePhase.UpdateAvailable or UpdatePhase.StagedRestartRequired;
     }
 

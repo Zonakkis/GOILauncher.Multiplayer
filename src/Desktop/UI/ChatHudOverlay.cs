@@ -5,6 +5,7 @@ using FluentUGUI.Core;
 using FluentUGUI.Reactive;
 using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.Client.Models;
+using GOILauncher.Multiplayer.Localization;
 using GOILauncher.Multiplayer.Unity;
 using UnityEngine;
 using UnityEngine.UI;
@@ -211,11 +212,11 @@ internal sealed class ChatHudOverlay : IDisposable
 
                     Row(spacing: 8f, crossAlign: CrossAxisAlign.Center, children:
                     [
-                        TextInput(_inputText, placeholder: "输入消息，回车发送，Esc 退出…")
+                        TextInput(_inputText, placeholder: L10n.Text("chat.hud.placeholder"))
                             .Height(36f)
                             .OnMounted(go => _inputField = go.GetComponent<InputField>())
                             .Flex(1),
-                        Button("发送", OnSendClicked)
+                        Button(L10n.Text("chat.send"), OnSendClicked)
                             .Primary()
                             .Size(76f, 36f),
                     ]).Visible(_isActiveMode),
@@ -236,22 +237,52 @@ internal sealed class ChatHudOverlay : IDisposable
 
     private UiNode BuildMessageRow(Message message)
     {
-        string formatted = message == null
-            ? string.Empty
-            : message.Type == MessageType.System
-                ? message.Content
-                : $"[{message.Sender}] {message.Content}";
+        MessageType type = message != null ? message.Type : MessageType.Player;
+        Val<string> text = NeedsLocalization(message)
+            ? L10n.Language.Select(_ => FormatLine(message))
+            : new Val<string>(FormatLine(message));
 
-        Color textColor = message != null && message.Type == MessageType.System
-            ? new Color(0.95f, 0.80f, 0.42f, 1f)
-            : new Color(0.95f, 0.96f, 0.98f, 1f);
-
-        return Label(formatted)
+        return Label(text)
             .Size(14)
-            .Color(textColor)
+            .Color(ResolveMessageTextColor(type))
             .Wrap()
             .LineSpacing(1.15f);
     }
+
+    private static bool NeedsLocalization(Message message) =>
+        message != null && (message.Kind != ChatMessageKind.Text || message.Type != MessageType.Player);
+
+    private static Color ResolveMessageTextColor(MessageType type) => type switch
+    {
+        MessageType.System => new Color(0.95f, 0.80f, 0.42f, 1f),
+        MessageType.Server => new Color(0.76f, 0.84f, 0.94f, 1f),
+        _ => new Color(0.95f, 0.96f, 0.98f, 1f)
+    };
+
+    private static string FormatLine(Message message)
+    {
+        if (message == null)
+            return string.Empty;
+
+        string body = ResolveMessageBody(message);
+        return message.Type switch
+        {
+            MessageType.Player => $"[{message.Sender}] {body}",
+            MessageType.Server => $"[{L10n.Get("chat.sender.server")}] {body}",
+            MessageType.System => $"[{L10n.Get("chat.sender.system")}] {body}",
+            _ => body
+        };
+    }
+
+    private static string ResolveMessageBody(Message message) => message.Kind switch
+    {
+        ChatMessageKind.EnteredLobby => L10n.Get("chat.system.entered_lobby"),
+        ChatMessageKind.EnteredRoom => L10n.Format("chat.system.entered_room", message.Arg0 ?? string.Empty),
+        ChatMessageKind.NotConnected => L10n.Get("chat.system.not_connected"),
+        ChatMessageKind.PlayerJoined => L10n.Format("chat.system.player_joined", message.Arg0 ?? string.Empty),
+        ChatMessageKind.PlayerLeft => L10n.Format("chat.system.player_left", message.Arg0 ?? string.Empty),
+        _ => message.Content ?? string.Empty
+    };
 
     private void OnSendClicked()
     {

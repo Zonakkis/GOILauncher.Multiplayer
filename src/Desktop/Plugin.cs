@@ -5,6 +5,7 @@ using BepInEx.Logging;
 using FluentUGUI;
 using FluentUGUI.Reactive;
 using FluentUGUI.Theme;
+using GOILauncher.Multiplayer.Localization;
 using GOILauncher.Multiplayer.UI;
 using GOILauncher.Multiplayer.UI.Config;
 using GOILauncher.Multiplayer.Unity;
@@ -51,6 +52,7 @@ public class Plugin : BaseUnityPlugin
         PatchGameMenuEscape();
 
         _settings = new MultiplayerSettings(Config);
+        L10n.SetLanguage(_settings.Language);
         _logTarget = new BepInExTarget(Logger);
         _theme = Signal.Of(MultiplayerOverlay.ResolveTheme(_settings.Theme));
         _updateService = CreateUpdateService();

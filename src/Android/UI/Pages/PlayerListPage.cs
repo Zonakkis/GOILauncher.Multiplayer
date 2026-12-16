@@ -5,6 +5,7 @@ using FluentUGUI.Core;
 using FluentUGUI.Reactive;
 using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.Core.Data.Models;
+using GOILauncher.Multiplayer.Localization;
 using GOILauncher.Multiplayer.Unity;
 using GOILauncher.Multiplayer.Unity.Extensions;
 using GOILauncher.Multiplayer.Unity.Player;
@@ -28,7 +29,7 @@ internal sealed class PlayerListPage
     private float _distanceTimer;
 
     private readonly Signal<string> _roomSummary = Signal.Of(string.Empty);
-    private readonly Signal<string> _emptyMessage = Signal.Of("联机未启用");
+    private readonly Signal<string> _emptyMessage = Signal.Of(string.Empty);
     private readonly ReactiveList<PlayerRowState> _rowList = new();
     private readonly Dictionary<int, PlayerRowState> _rowsById = new();
     private readonly List<PlayerView> _ordered = new();
@@ -51,7 +52,7 @@ internal sealed class PlayerListPage
         [
             Row(spacing: 16f, crossAlign: CrossAxisAlign.Center, children:
             [
-                Label("玩家列表").Heading().Width(150f),
+                Label(L10n.Text("android.nav.players")).Heading().Width(180f),
                 Label(_roomSummary).Size(23).Secondary().Align(TextAnchor.MiddleRight).Truncate().Flex(1),
             ]).Height(52f),
 
@@ -156,13 +157,13 @@ internal sealed class PlayerListPage
                 [
                     Row(spacing: 10f, crossAlign: CrossAxisAlign.Center, children:
                     [
-                        Button("传送", () => OnTeleportClicked(row.PlayerId))
+                        Button(L10n.Text("player.action.teleport"), () => OnTeleportClicked(row.PlayerId))
                             .Bg(tpBg)
                             .TextColor(tpFg)
                             .FontSize(23)
                             .Radius(22f)
                             .Enabled(row.CanTeleport)
-                            .Size(116f, 52f),
+                            .Size(128f, 52f),
 
                         Button(row.SpectateLabel, () => OnSpectateClicked(row.PlayerId))
                             .Bg(specBg)
@@ -170,14 +171,14 @@ internal sealed class PlayerListPage
                             .FontSize(23)
                             .Radius(22f)
                             .Enabled(row.CanSpectateAction)
-                            .Size(116f, 52f),
+                            .Size(128f, 52f),
                     ])
                         .Visible(showActions)
                         .Fill(),
 
                     Card(
                         padding: Insets.Symmetric(10f, 4f),
-                        child: Label("自己")
+                        child: Label(L10n.Text("android.players.self_badge"))
                             .Size(22)
                             .Bold()
                             .Secondary()
@@ -185,9 +186,9 @@ internal sealed class PlayerListPage
                         .Bg(t => t.ButtonBg)
                         .Radius(22f)
                         .Visible(row.IsLocal)
-                        .Size(116f, 52f)
+                        .Size(128f, 52f)
                         .AnchorAlign(TextAnchor.MiddleRight),
-                ]).Size(242f, 52f),
+                ]).Size(266f, 52f),
             ]))
             .Name("Player_" + row.PlayerId)
             .Height(90f);
@@ -260,19 +261,20 @@ internal sealed class PlayerListPage
         RoomInfo room = _client.CurrentRoom;
         if (room == null)
         {
-            _roomSummary.Value = "正在同步房间信息...";
+            _roomSummary.Value = L10n.Get("android.players.summary_syncing");
             return;
         }
 
-        string ownerText = string.Empty;
+        string roomName = RoomUiText.RoomName(room);
         if (!room.IsLobby && room.OwnerPlayerId.HasValue
             && _client.TryGetPlayer(room.OwnerPlayerId.Value, out PlayerView owner)
             && !string.IsNullOrEmpty(owner.Name))
         {
-            ownerText = $"  ·  房主：{owner.Name}";
+            _roomSummary.Value = L10n.Format("android.players.summary_room_owner", roomName, owner.Name, _rowList.Count);
+            return;
         }
 
-        _roomSummary.Value = $"{room.Name}{ownerText}  ·  {_rowList.Count} 人在线";
+        _roomSummary.Value = L10n.Format("android.players.summary_room", roomName, _rowList.Count);
     }
 
     private void RefreshDynamicFields()
@@ -283,15 +285,14 @@ internal sealed class PlayerListPage
         {
             PlayerView p = row.View;
             bool isOwner = room != null && !room.IsLobby && room.OwnerPlayerId == p.Id;
-            string nameSuffix = isOwner ? "  [房主]" : string.Empty;
-            row.Name.Value = p.Name + nameSuffix;
+            row.Name.Value = isOwner ? L10n.Format("android.players.owner_tag", p.Name) : p.Name;
             row.IsLocal.Value = p.IsLocal;
 
             string platform = p.Platform.ToReadableString();
             string state = FormatPlayerStatus(p.Status);
             float? distance = p.Distance;
             string distText = distance.HasValue
-                ? $"  ·  距离 {distance.Value:F1}m"
+                ? "  ·  " + L10n.Format("android.players.distance", distance.Value.ToString("F1"))
                 : string.Empty;
 
             row.Meta.Value = $"{platform}  ·  {state}{distText}";
@@ -300,7 +301,7 @@ internal sealed class PlayerListPage
             bool isTarget = p.IsSpectatingTarget;
             row.IsSpectatingTarget.Value = isTarget;
             row.CanSpectateAction.Value = isTarget || p.CanSpectate;
-            row.SpectateLabel.Value = isTarget ? "退出" : "旁观";
+            row.SpectateLabel.Value = L10n.Get(isTarget ? "player.action.exit_spectate" : "player.action.spectate");
         }
     }
 
@@ -309,24 +310,24 @@ internal sealed class PlayerListPage
         switch (status)
         {
             case PlayerStatus.Playing:
-                return "游戏中";
+                return L10n.Get("player.status.playing");
             case PlayerStatus.Spectating:
-                return "旁观中";
+                return L10n.Get("player.status.spectating");
             default:
-                return "主菜单";
+                return L10n.Get("android.players.status.main_menu");
         }
     }
 
     private void RefreshEmptyState()
     {
         if (_client == null)
-            _emptyMessage.Value = "联机未启用";
+            _emptyMessage.Value = L10n.Get("common.module_not_enabled");
         else if (!_client.IsConnected)
-            _emptyMessage.Value = "未连接到服务器，请先在「连接服务器」页连接。";
+            _emptyMessage.Value = L10n.Get("android.rooms.empty.not_connected");
         else if (_client.CurrentRoom == null)
-            _emptyMessage.Value = "正在同步玩家名单...";
+            _emptyMessage.Value = L10n.Get("android.players.empty.syncing");
         else if (_rowList.Count == 0)
-            _emptyMessage.Value = "当前房间暂无玩家";
+            _emptyMessage.Value = L10n.Get("android.players.empty.none");
         else
             _emptyMessage.Value = string.Empty;
     }
@@ -338,14 +339,16 @@ internal sealed class PlayerListPage
 
         if (!_client.TryGetPlayer(playerId, out PlayerView target) || !target.CanTeleport)
         {
-            _showToast?.Invoke(_client.IsSpectating ? "旁观中无法传送" : "该玩家当前不在可传送状态");
+            _showToast?.Invoke(L10n.Get(_client.IsSpectating
+                ? "android.players.toast.teleport_while_spectating"
+                : "android.players.toast.cannot_teleport"));
             RefreshDynamicFields();
             return;
         }
 
         _client.TeleportTo(playerId);
         _closePanel?.Invoke();
-        _showToast?.Invoke($"已传送到 {target.Name}");
+        _showToast?.Invoke(L10n.Format("android.players.toast.teleported", target.Name));
     }
 
     private void OnSpectateClicked(int playerId)
@@ -356,14 +359,14 @@ internal sealed class PlayerListPage
         if (_client.IsSpectating && _client.SpectatingPlayerId == playerId)
         {
             _client.StopSpectating();
-            _showToast?.Invoke("已退出旁观");
+            _showToast?.Invoke(L10n.Get("android.players.toast.stopped_spectating"));
             RefreshDynamicFields();
             return;
         }
 
         if (!_client.TryGetPlayer(playerId, out PlayerView target) || !target.CanSpectate)
         {
-            _showToast?.Invoke("该玩家当前不可旁观");
+            _showToast?.Invoke(L10n.Get("android.players.toast.cannot_spectate"));
             RefreshDynamicFields();
             return;
         }
@@ -371,7 +374,7 @@ internal sealed class PlayerListPage
         if (_client.StartSpectating(playerId))
         {
             _closePanel?.Invoke();
-            _showToast?.Invoke($"正在旁观 {target.Name}");
+            _showToast?.Invoke(L10n.Format("android.players.toast.started_spectating", target.Name));
         }
     }
 
@@ -397,7 +400,7 @@ internal sealed class PlayerListPage
         public Signal<bool> CanTeleport { get; } = Signal.Of(false);
         public Signal<bool> IsSpectatingTarget { get; } = Signal.Of(false);
         public Signal<bool> CanSpectateAction { get; } = Signal.Of(false);
-        public Signal<string> SpectateLabel { get; } = Signal.Of("旁观");
+        public Signal<string> SpectateLabel { get; } = Signal.Of(string.Empty);
 
         public PlayerRowState(int playerId)
         {

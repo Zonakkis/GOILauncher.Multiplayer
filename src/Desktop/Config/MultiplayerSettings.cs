@@ -1,5 +1,6 @@
 using System;
 using BepInEx.Configuration;
+using GOILauncher.Multiplayer.Localization;
 
 namespace GOILauncher.Multiplayer.UI.Config
 {
@@ -39,6 +40,7 @@ namespace GOILauncher.Multiplayer.UI.Config
         public const int DefaultServerPort = 9027;
         public const bool DefaultHideServerPage = true;
         public const UiThemeMode DefaultTheme = UiThemeMode.Light;
+        public const string DefaultLanguage = AppLanguage.Auto;
         public const bool DefaultAutoCheckUpdates = true;
         public const string DefaultUpdateMirrorPrefix = "";
         public const string DefaultUpdateFeedUrl = "";
@@ -54,6 +56,7 @@ namespace GOILauncher.Multiplayer.UI.Config
         private readonly ConfigEntry<int> _serverPort;
         private readonly ConfigEntry<bool> _hideServerPage;
         private readonly ConfigEntry<UiThemeMode> _theme;
+        private readonly ConfigEntry<string> _language;
         private readonly ConfigEntry<bool> _autoCheckUpdates;
         private readonly ConfigEntry<string> _updateMirrorPrefix;
         private readonly ConfigEntry<string> _updateFeedUrl;
@@ -78,6 +81,8 @@ namespace GOILauncher.Multiplayer.UI.Config
                 "隐藏“服务端”页签。只影响标签页，内嵌服务端仍然照常加载。");
             _theme = config.Bind(Section, "Theme", DefaultTheme,
                 "桌面联机界面主题（Light 浅色 / Dark 深色）。");
+            _language = config.Bind(Section, "Language", DefaultLanguage,
+                "界面语言（auto 跟随系统 / zh-CN 简体中文 / en-US English）。");
             _autoCheckUpdates = config.Bind(UpdateSection, "AutoCheckUpdates", DefaultAutoCheckUpdates,
                 "首次打开联机面板时自动检查 GitHub Releases 是否有新版本。");
             _updateMirrorPrefix = config.Bind(UpdateSection, "MirrorPrefix", DefaultUpdateMirrorPrefix,
@@ -128,6 +133,12 @@ namespace GOILauncher.Multiplayer.UI.Config
         public UiThemeMode Theme
         {
             get { return NormalizeTheme(_theme.Value); }
+        }
+
+        /// <summary>界面语言偏好（auto / zh-CN / en-US）。</summary>
+        public string Language
+        {
+            get { return AppLanguage.NormalizeSetting(_language.Value); }
         }
 
         /// <summary>首次打开联机面板时自动检查更新。</summary>
@@ -219,6 +230,16 @@ namespace GOILauncher.Multiplayer.UI.Config
                 return;
 
             _theme.Value = value;
+            Save();
+        }
+
+        public void SetLanguage(string language)
+        {
+            string value = AppLanguage.NormalizeSetting(language);
+            if (string.Equals(_language.Value, value, StringComparison.Ordinal))
+                return;
+
+            _language.Value = value;
             Save();
         }
 

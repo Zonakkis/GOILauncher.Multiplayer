@@ -5,6 +5,7 @@ using FluentUGUI.Reactive;
 using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.Android.Config;
 using GOILauncher.Multiplayer.Android.UI.Pages;
+using GOILauncher.Multiplayer.Localization;
 using GOILauncher.Multiplayer.Unity;
 using MGC.Managers;
 using MGC.UI;
@@ -55,6 +56,7 @@ internal sealed class MultiplayerPanel : IDisposable
     private float _toastRemaining;
     private Rigidbody2D _blockedCursorBody;
     private bool _themeSubscribed;
+    private bool _languageSubscribed;
 
     public bool IsVisible => _root != null && _root.IsVisible;
 
@@ -115,6 +117,12 @@ internal sealed class MultiplayerPanel : IDisposable
         {
             ThemeManager.OnThemeChanged += OnMgcThemeChanged;
             _themeSubscribed = true;
+        }
+
+        if (!_languageSubscribed)
+        {
+            L10n.LanguageChanged += OnLanguageChanged;
+            _languageSubscribed = true;
         }
     }
 
@@ -201,6 +209,12 @@ internal sealed class MultiplayerPanel : IDisposable
             _themeSubscribed = false;
         }
 
+        if (_languageSubscribed)
+        {
+            L10n.LanguageChanged -= OnLanguageChanged;
+            _languageSubscribed = false;
+        }
+
         Unbind();
         ReleaseCursorPhysics();
 
@@ -277,18 +291,18 @@ internal sealed class MultiplayerPanel : IDisposable
     {
         return Row(spacing: 18f, crossAlign: CrossAxisAlign.Center, children:
         [
-            Label("多人联机").Title().Width(170f),
+            Label(L10n.Text("android.mod.title")).Title().Width(210f),
             Label(Val<string>.From(_connectionPage.HeaderSummary))
                 .Size(24)
                 .Color(ThemeVal<Color>.From(_connectionPage.HeaderSummaryColor))
                 .Truncate()
                 .Flex(1),
-            Button("关闭", () => SetVisible(false))
+            Button(L10n.Text("common.close"), () => SetVisible(false))
                 .Bg(t => t.ButtonBg)
                 .TextColor(t => t.TextPrimary)
                 .FontSize(24)
                 .Radius(25f)
-                .Size(120f, 50f),
+                .Size(128f, 50f),
         ]).Name("Header").Height(56f);
     }
 
@@ -299,14 +313,14 @@ internal sealed class MultiplayerPanel : IDisposable
             // 左侧胶囊导航栏
             Column(spacing: 14f, padding: Insets.LTRB(0f, 6f, 0f, 0f), children:
             [
-                BuildNavButton(NavTab.Connection, "连接服务器"),
-                BuildNavButton(NavTab.Server, "建立服务器").Visible(_showServerTab),
-                BuildNavButton(NavTab.Rooms, "房间列表"),
-                BuildNavButton(NavTab.Players, "玩家列表"),
-                BuildNavButton(NavTab.Chat, "房间聊天"),
-                BuildNavButton(NavTab.Settings, "设置"),
+                BuildNavButton(NavTab.Connection, L10n.Text("android.nav.connection")),
+                BuildNavButton(NavTab.Server, L10n.Text("android.nav.server")).Visible(_showServerTab),
+                BuildNavButton(NavTab.Rooms, L10n.Text("android.nav.rooms")),
+                BuildNavButton(NavTab.Players, L10n.Text("android.nav.players")),
+                BuildNavButton(NavTab.Chat, L10n.Text("android.nav.chat")),
+                BuildNavButton(NavTab.Settings, L10n.Text("overlay.nav.settings")),
                 Spacer(),
-            ]).Name("Sidebar").Width(224f),
+            ]).Name("Sidebar").Width(256f),
 
             // 右侧页面承载区
             Stack(children:
@@ -321,7 +335,7 @@ internal sealed class MultiplayerPanel : IDisposable
         ]).Name("Body").MinHeight(200f).Flex(1);
     }
 
-    private UiNode BuildNavButton(NavTab tab, string title)
+    private UiNode BuildNavButton(NavTab tab, Val<string> title)
     {
         Computed<Color> bg = Signal.Combine(_activeTab, _theme, (active, t) =>
             active == tab ? t.Primary : t.NavIdleBg);
@@ -388,6 +402,15 @@ internal sealed class MultiplayerPanel : IDisposable
     private void OnMgcThemeChanged(ThemeManager.ThemeColors _)
     {
         _theme.Value = AndroidTheme.ResolveCurrent();
+    }
+
+    private void OnLanguageChanged(string _)
+    {
+        _connectionPage.Refresh();
+        _serverPage.Refresh();
+        _roomListPage.Refresh();
+        _playerListPage.Refresh();
+        _chatPage.Refresh();
     }
 
     private void OnConnectionStatusChanged()

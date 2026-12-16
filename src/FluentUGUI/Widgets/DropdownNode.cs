@@ -23,7 +23,7 @@ public sealed class DropdownNode<T> : UiNode
     private readonly Func<T, string> _labelSelector;
     private readonly IEqualityComparer<T> _comparer;
 
-    private Val<string> _placeholder = new("请选择…");
+    private Val<string> _placeholder = new("...");
     private ThemeVal<Color> _bg = new(t => t.InputBg);
     private ThemeVal<Color> _strokeColor = new(t => t.Border);
     private ThemeVal<Color> _textColor = new(t => t.TextPrimary);
@@ -33,6 +33,7 @@ public sealed class DropdownNode<T> : UiNode
     private float _maxDropdownHeight = 260f;
     private float _itemHeight = 34f;
     private Val<bool>? _enabled;
+    private List<Func<UiScope, Action, IDisposable>> _refreshTriggers;
 
     public DropdownNode(
         Signal<T> selected,
@@ -119,6 +120,30 @@ public sealed class DropdownNode<T> : UiNode
     {
         _enabled = enabled;
         return this;
+    }
+
+    /// <summary>
+    /// 订阅外部刷新信号（例如语言切换）：信号变更时重算触发器显示文本并收起已展开的菜单浮层，
+    /// 使 <c>labelSelector</c> 返回的文案可随外部状态热更新。
+    /// </summary>
+    public DropdownNode<T> RefreshOn<TTrigger>(ISignal<TTrigger> trigger)
+    {
+        if (trigger == null)
+            throw new ArgumentNullException(nameof(trigger));
+
+        _refreshTriggers ??= new List<Func<UiScope, Action, IDisposable>>();
+        _refreshTriggers.Add((scope, onRefresh) =>
+            trigger.Bind(scope, _ => onRefresh(), emitImmediately: false));
+        return this;
+    }
+
+    internal void BindRefreshTriggers(UiScope scope, Action onRefresh)
+    {
+        if (_refreshTriggers == null || scope == null || onRefresh == null)
+            return;
+
+        for (int i = 0; i < _refreshTriggers.Count; i++)
+            _refreshTriggers[i](scope, onRefresh);
     }
 
     protected override GameObject CreateGameObject(Transform parent, UiContext context)
@@ -384,6 +409,11 @@ public sealed class DropdownNode<T> : UiNode
         DropdownLifecycleGuard guard = triggerGo.AddComponent<DropdownLifecycleGuard>();
         guard.OnClosed = ClosePopup;
         context.Scope.OnDispose(ClosePopup);
+        BindRefreshTriggers(context.Scope, () =>
+        {
+            RefreshTriggerText();
+            ClosePopup();
+        });
 
         if (!PreferredHeight.HasValue)
             PreferredHeight = context.Theme.Value.ControlHeight;

@@ -53,10 +53,15 @@ namespace GOILauncher.Multiplayer.Client.Services
         {
             ClearHistory();
             // RoomService installs CurrentRoom before publishing the membership change.
-            // Use the local Server-message path, not a player message sent over the network.
+            // Emit a local System notification rather than sending a player message over the network.
             var room = _roomService.CurrentRoom;
             if (room != null)
-                SendMessage(MessageType.Server, "已进入" + room.Name);
+            {
+                Message entry = room.IsLobby
+                    ? Message.Structured(MessageType.System, ChatMessageKind.EnteredLobby)
+                    : Message.Structured(MessageType.System, ChatMessageKind.EnteredRoom, room.Name);
+                AddMessage(entry);
+            }
         }
 
         private void ClearHistory()
@@ -76,14 +81,14 @@ namespace GOILauncher.Multiplayer.Client.Services
 
         private void SendSystemMessage(string content)
         {
-            AddMessage(new Message(MessageType.System, "系统", content));
+            AddMessage(new Message(MessageType.System, string.Empty, content));
         }
 
         private void SendChatMessage(string content)
         {
             if (!_networkClient.IsConnected || _playerService.LocalMembershipId == 0)
             {
-                SendSystemMessage("尚未连接到服务器。");
+                AddMessage(Message.Structured(MessageType.System, ChatMessageKind.NotConnected));
                 return;
             }
 
@@ -105,7 +110,7 @@ namespace GOILauncher.Multiplayer.Client.Services
                     SendChatMessage(content);
                     break;
                 case MessageType.Server:
-                    AddMessage(new Message(MessageType.Server, "服务器", content));
+                    AddMessage(new Message(MessageType.Server, string.Empty, content));
                     break;
                 default:
                     _logger.Warn("Unknown message type: {MessageType}, Content: {Content}", type, content);
@@ -126,12 +131,11 @@ namespace GOILauncher.Multiplayer.Client.Services
         }
         private void OnPlayerJoined(PlayerJoinedEvent e)
         {
-            var message = new Message(MessageType.Server, "服务器", $"玩家 {e.PlayerName} 加入了房间。");
-            AddMessage(message);
+            AddMessage(Message.Structured(MessageType.System, ChatMessageKind.PlayerJoined, e.PlayerName));
         }
         private void OnPlayerLeft(PlayerLeftEvent e)
         {
-            AddMessage(new Message(MessageType.Server, "服务器", $"玩家 {e.PlayerName} 离开了房间。"));
+            AddMessage(Message.Structured(MessageType.System, ChatMessageKind.PlayerLeft, e.PlayerName));
         }
     }
 }

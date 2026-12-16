@@ -3,6 +3,7 @@ using FluentUGUI;
 using FluentUGUI.Core;
 using FluentUGUI.Reactive;
 using FluentUGUI.Theme;
+using GOILauncher.Multiplayer.Localization;
 using GOILauncher.Multiplayer.UI.Config;
 using GOILauncher.Multiplayer.UI.Pages;
 using GOILauncher.Multiplayer.Unity;
@@ -31,7 +32,6 @@ internal sealed class MultiplayerOverlay : IDisposable
     private readonly Signal<UiTheme> _theme;
     private readonly DesktopUpdateService _updateService;
     private readonly Signal<NavTab> _activeTab = Signal.Of(NavTab.Client);
-    private readonly Signal<bool> _loaded = Signal.Of(false);
     private readonly Signal<bool> _showServerTab = Signal.Of(!MultiplayerSettings.DefaultHideServerPage);
     private readonly Signal<string> _toastMessage = Signal.Of(string.Empty);
     private readonly Signal<bool> _toastVisible = Signal.Of(false);
@@ -148,7 +148,6 @@ internal sealed class MultiplayerOverlay : IDisposable
 
     public void SetLoaded(bool loaded)
     {
-        _loaded.Value = loaded;
         _settingsPage.SetLoaded(loaded);
     }
 
@@ -255,30 +254,22 @@ internal sealed class MultiplayerOverlay : IDisposable
 
     private UiNode BuildSidebar()
     {
-        Computed<string> statusText = _loaded.Select(v => v ? "模块已加载" : "模块未加载");
-        Computed<Color> statusDotColor = Signal.Combine(_loaded, _theme, (v, t) => v ? t.StatusSuccess : t.TextMuted);
-
         return Card(
             padding: Insets.LTRB(16f, 22f, 16f, 18f),
             child: Column(spacing: 10f, children:
             [
-                Label("GOI 联机").Title(),
-                Row(spacing: 8f, crossAlign: CrossAxisAlign.Center, children:
-                [
-                    Card().Bg(statusDotColor).Radius(4f).Size(8f, 8f),
-                    Label(statusText).Small().Secondary(),
-                ]),
+                Label(L10n.Text("overlay.title")).Title(),
                 Gap(8f),
                 Divider(),
                 Gap(4f),
-                BuildNavButton(NavTab.Client, "客户端"),
-                BuildNavButton(NavTab.Server, "服务端").Visible(_showServerTab),
-                BuildNavButton(NavTab.Settings, "设置"),
-                BuildNavButton(NavTab.About, "关于", _updateService.HasUpdateAttention),
+                BuildNavButton(NavTab.Client, L10n.Text("overlay.nav.client")),
+                BuildNavButton(NavTab.Server, L10n.Text("overlay.nav.server")).Visible(_showServerTab),
+                BuildNavButton(NavTab.Settings, L10n.Text("overlay.nav.settings")),
+                BuildNavButton(NavTab.About, L10n.Text("overlay.nav.about"), _updateService.HasUpdateAttention),
                 Spacer(),
                 Divider(),
                 Gap(4f),
-                Label("F2 开关 · Esc 关闭")
+                Label(L10n.Text("overlay.footer_hint"))
                     .Small()
                     .Muted()
                     .Align(TextAnchor.MiddleCenter),
@@ -289,7 +280,7 @@ internal sealed class MultiplayerOverlay : IDisposable
             .Width(220f);
     }
 
-    private UiNode BuildNavButton(NavTab tab, string label, ISignal<bool> badgeVisible = null)
+    private UiNode BuildNavButton(NavTab tab, Val<string> label, ISignal<bool> badgeVisible = null)
     {
         Computed<Color> bg = Signal.Combine(_activeTab, _theme, (active, t) =>
             active == tab ? t.Primary : t.NavIdleBg);
@@ -327,12 +318,12 @@ internal sealed class MultiplayerOverlay : IDisposable
 
     private UiNode BuildContentArea()
     {
-        Computed<string> pageTitle = _activeTab.Select(tab => tab switch
+        Computed<string> pageTitle = Signal.Combine(_activeTab, L10n.Language, (tab, _) => tab switch
         {
-            NavTab.Client => "客户端",
-            NavTab.Server => "服务端",
-            NavTab.Settings => "设置",
-            _ => "关于"
+            NavTab.Client => L10n.Get("overlay.nav.client"),
+            NavTab.Server => L10n.Get("overlay.nav.server"),
+            NavTab.Settings => L10n.Get("overlay.nav.settings"),
+            _ => L10n.Get("overlay.nav.about")
         });
 
         return Column(
@@ -343,10 +334,10 @@ internal sealed class MultiplayerOverlay : IDisposable
                 Row(spacing: 12f, crossAlign: CrossAxisAlign.Center, children:
                 [
                     Label(pageTitle).Title().Flex(1),
-                    Button("关闭", () => SetVisible(false))
+                    Button(L10n.Text("common.close"), () => SetVisible(false))
                         .Ghost()
                         .Radius(8f)
-                        .Size(64f, 34f),
+                        .Size(76f, 34f),
                 ]),
                 Divider(),
                 Stack(children:

@@ -251,4 +251,43 @@ public class ReactiveTests
 
         genericMonoBehaviours.Should().BeEmpty("Unity 不支持泛型或嵌套在泛型类中的 MonoBehaviour");
     }
+
+    [Test]
+    public void DropdownNode_RefreshOn_NotifiesOnExternalSignalChange_AndUnsubscribesOnScopeDispose()
+    {
+        var selected = Signal.Of("light");
+        var language = Signal.Of("zh-CN");
+        var dropdown = UI.Dropdown(selected, new[] { "light", "dark" }, v => v)
+            .RefreshOn(language);
+
+        int refreshCount = 0;
+        var scope = new UiScope();
+        dropdown.BindRefreshTriggers(scope, () => refreshCount++);
+
+        // 绑定时不立即触发（初始文本由挂载自身渲染）
+        refreshCount.Should().Be(0);
+        language.SubscriberCount.Should().Be(1);
+
+        language.Value = "zh-CN";
+        refreshCount.Should().Be(0);
+
+        language.Value = "en-US";
+        refreshCount.Should().Be(1);
+
+        scope.Dispose();
+        language.SubscriberCount.Should().Be(0);
+
+        language.Value = "zh-CN";
+        refreshCount.Should().Be(1);
+    }
+
+    [Test]
+    public void DropdownNode_RefreshOn_NullTrigger_ThrowsArgumentNullException()
+    {
+        var selected = Signal.Of("a");
+        var dropdown = UI.Dropdown(selected, new[] { "a", "b" });
+
+        System.Action act = () => dropdown.RefreshOn<string>(null);
+        act.Should().Throw<System.ArgumentNullException>();
+    }
 }

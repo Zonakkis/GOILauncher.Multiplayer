@@ -3,6 +3,7 @@ using FluentUGUI.Core;
 using FluentUGUI.Reactive;
 using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.Android.Config;
+using GOILauncher.Multiplayer.Localization;
 using GOILauncher.Multiplayer.Unity;
 using MGC;
 using UnityEngine;
@@ -31,7 +32,7 @@ internal sealed class ServerPage
     private bool _suppressAutoSave;
     private int _lastListenPort;
 
-    private readonly Signal<string> _statusTitle = Signal.Of("未启动");
+    private readonly Signal<string> _statusTitle = Signal.Of(string.Empty);
     private readonly Signal<string> _statusDetail = Signal.Of(string.Empty);
     private readonly Signal<ServerTone> _statusTone = Signal.Of(ServerTone.Primary);
     private readonly Signal<string> _portText = Signal.Of(MultiplayerSettings.FormatPort(MultiplayerSettings.DefaultServerPort));
@@ -82,11 +83,11 @@ internal sealed class ServerPage
                 padding: Insets.LTRB(24f, 20f, 24f, 22f),
                 child: Column(spacing: 16f, children:
                 [
-                    Label("服务端配置").Size(27).Bold().Height(34f),
+                    Label(L10n.Text("android.server.section_config")).Size(27).Bold().Height(34f),
 
                     Row(spacing: 16f, crossAlign: CrossAxisAlign.Center, children:
                     [
-                        Label("启动端口").Secondary().Width(136f),
+                        Label(L10n.Text("server.listen_port")).Secondary().Width(176f),
                         TextInput(_portText, placeholder: MultiplayerSettings.FormatPort(MultiplayerSettings.DefaultServerPort))
                             .NoBorder()
                             .Padding(Insets.Symmetric(18f, 6f))
@@ -102,7 +103,7 @@ internal sealed class ServerPage
             // 操作按钮行
             Row(spacing: 16f, children:
             [
-                Button("启动服务端", OnStartClicked)
+                Button(L10n.Text("android.server.btn_start"), OnStartClicked)
                     .Primary()
                     .FontSize(27)
                     .Radius(22f)
@@ -110,7 +111,7 @@ internal sealed class ServerPage
                     .Visible(_showStart)
                     .Height(68f)
                     .Flex(1),
-                Button("停止服务端", OnStopClicked)
+                Button(L10n.Text("android.server.btn_stop"), OnStopClicked)
                     .Danger()
                     .FontSize(27)
                     .Radius(22f)
@@ -168,21 +169,21 @@ internal sealed class ServerPage
 
         if (!loaded)
         {
-            _statusTitle.Value = "联机模块未启用";
+            _statusTitle.Value = L10n.Get("android.connection.status.disabled_title");
             _statusTone.Value = ServerTone.Secondary;
-            _statusDetail.Value = "请先在 MGC 模组菜单中开启本 Mod。";
+            _statusDetail.Value = L10n.Get("android.connection.status.disabled_detail");
         }
         else if (running)
         {
-            _statusTitle.Value = $"运行中 · 端口 {_lastListenPort}";
+            _statusTitle.Value = L10n.Format("server.status.running_title", _lastListenPort);
             _statusTone.Value = ServerTone.Success;
-            _statusDetail.Value = "内嵌服务端正在接受局域网或本机连接。";
+            _statusDetail.Value = L10n.Get("server.status.running_detail");
         }
         else
         {
-            _statusTitle.Value = "未启动";
+            _statusTitle.Value = L10n.Get("server.status.stopped_title");
             _statusTone.Value = ServerTone.Primary;
-            _statusDetail.Value = "填好监听端口后点击「启动服务端」开启内嵌服务端。";
+            _statusDetail.Value = L10n.Get("android.server.status.stopped_detail");
         }
 
         _portReadOnly.Value = !loaded || running;
@@ -244,12 +245,12 @@ internal sealed class ServerPage
         {
             _server.Start(port);
             _lastListenPort = port;
-            _showToast?.Invoke($"服务端已启动，监听端口 {port}");
+            _showToast?.Invoke(L10n.Format("server.toast.started", port));
         }
         catch (Exception ex)
         {
-            DebugLogger.LogException(_logCategory, "启动服务端失败", ex);
-            _showToast?.Invoke($"服务端启动失败: {ex.Message}");
+            DebugLogger.LogException(_logCategory, "Failed to start server", ex);
+            _showToast?.Invoke(L10n.Format("server.toast.start_failed", ex.Message));
         }
         finally
         {
@@ -268,12 +269,12 @@ internal sealed class ServerPage
         try
         {
             _server.Stop();
-            _showToast?.Invoke("服务端已停止");
+            _showToast?.Invoke(L10n.Get("server.toast.stopped"));
         }
         catch (Exception ex)
         {
-            DebugLogger.LogException(_logCategory, "停止服务端失败", ex);
-            _showToast?.Invoke($"服务端停止失败: {ex.Message}");
+            DebugLogger.LogException(_logCategory, "Failed to stop server", ex);
+            _showToast?.Invoke(L10n.Format("server.toast.stop_failed", ex.Message));
         }
         finally
         {

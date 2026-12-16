@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text;
 using GOILauncher.Multiplayer.Android.Config;
 using GOILauncher.Multiplayer.Android.UI;
+using GOILauncher.Multiplayer.Localization;
 using GOILauncher.Multiplayer.Unity;
 using MGC;
 using MGC.ModSystem;
@@ -28,7 +29,7 @@ public class MultiplayerMod : ModBase
 
     public override string SupportedModpackVersion => "1.28.0";
 
-    public override string Description => "GOILauncher 多人联机 Mod";
+    public override string Description => L10n.Get("about.tagline");
 
     public override bool HotReload => true;
 
@@ -74,6 +75,7 @@ public class MultiplayerMod : ModBase
     {
         base.LoadConfig();
         _settings.Reload();
+        L10n.SetLanguage(_settings.Language);
 
         if (!_draftsInitialized)
         {
@@ -90,7 +92,7 @@ public class MultiplayerMod : ModBase
     protected override void OnLoad()
     {
         LoadOrAttachMultiplayerCore();
-        RegisterAction(ActionTogglePanelId, "联机面板", TogglePanel, null, Name);
+        RegisterAction(ActionTogglePanelId, L10n.Get("android.mod.action_panel"), TogglePanel, null, Name);
     }
 
     protected override void OnUnload()
@@ -108,6 +110,7 @@ public class MultiplayerMod : ModBase
         // MGC 的 ModManager 不是 DontDestroyOnLoad：切场景重开时旧 ModManager.OnDestroy 只调
         // UnregisterEvents() 而不调 Unload()，随后新场景会通过 Assembly.Load 再建一个新 Mod 实例。
         // 这里销毁旧场景的浮窗和聊天 HUD 并解绑 UI 事件，不销毁常驻的 MultiplayerCore，让新实例在 OnLoad 时重新接管。
+        _settingsView.Dispose();
         _spectatorHud.Dispose();
         _chatHud.Dispose();
         _panel.Dispose();
@@ -126,7 +129,7 @@ public class MultiplayerMod : ModBase
     {
         if (_core == null)
         {
-            ToastStack.Show("请先开启联机 Mod");
+            ToastStack.Show(L10n.Get("android.mod.toast.enable_first"));
             return;
         }
 
@@ -139,7 +142,7 @@ public class MultiplayerMod : ModBase
     {
         if (_core == null)
         {
-            ToastStack.Show("请先开启联机 Mod");
+            ToastStack.Show(L10n.Get("android.mod.toast.enable_first"));
             return;
         }
 
@@ -184,15 +187,15 @@ public class MultiplayerMod : ModBase
         if (_core == null)
         {
             string summary = FormatExceptionSummary(initException);
-            string fullDetail = initException != null ? initException.ToString() : "MultiplayerCore.Initialize 返回 null，但未捕获到异常。";
+            string fullDetail = initException != null ? initException.ToString() : L10n.Get("android.mod.error.init_null");
 
             if (initException != null)
-                DebugLogger.LogException(Name, $"[{Name}] MultiplayerCore 初始化失败", initException);
+                DebugLogger.LogException(Name, $"[{Name}] MultiplayerCore initialize failed", initException);
             else
                 DebugLogger.LogError(Name, $"[{Name}] {fullDetail}");
 
             _settingsView.SetInitializeError(summary, fullDetail);
-            ToastStack.Show($"初始化失败: {GetRootCauseLine(initException)}", 6f);
+            ToastStack.Show(L10n.Format("android.mod.toast.init_failed", GetRootCauseLine(initException)), 6f);
             return;
         }
 
@@ -236,7 +239,7 @@ public class MultiplayerMod : ModBase
     private static string GetRootCauseLine(Exception ex)
     {
         if (ex == null)
-            return "未知错误（无异常信息）";
+            return L10n.Get("android.mod.error.unknown");
 
         Exception current = ex;
         int guard = 0;
@@ -252,7 +255,7 @@ public class MultiplayerMod : ModBase
     private static string FormatExceptionSummary(Exception ex)
     {
         if (ex == null)
-            return "未捕获到异常详情（请检查 Unity 日志）。";
+            return L10n.Get("android.mod.error.no_details");
 
         var sb = new StringBuilder();
         Exception current = ex;
@@ -271,7 +274,7 @@ public class MultiplayerMod : ModBase
         {
             string[] lines = stack.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
             int maxLines = lines.Length < 6 ? lines.Length : 6;
-            sb.Append("\n堆栈:");
+            sb.Append('\n').Append(L10n.Get("android.mod.error.stack_trace"));
             for (int i = 0; i < maxLines; i++)
                 sb.Append('\n').Append(lines[i].Trim());
         }

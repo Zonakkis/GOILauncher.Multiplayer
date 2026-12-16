@@ -7,12 +7,14 @@
         '$(MSBuildProjectName)' == 'Server' Or
         '$(MSBuildProjectName)' == 'Unity' Or
         '$(MSBuildProjectName)' == 'FluentUGUI' Or
+        '$(MSBuildProjectName)' == 'Localization' Or
         '$(MSBuildProjectName)' == 'Desktop' Or
         '$(MSBuildProjectName)' == 'DesktopUpdater' Or
         '$(MSBuildProjectName)' == 'Android' Or
         '$(MSBuildProjectName)' == 'DedicatedServer' Or
         '$(MSBuildProjectName)' == 'Multiplayer.Tests' Or
         '$(MSBuildProjectName)' == 'FluentUGUI.Tests' Or
+        '$(MSBuildProjectName)' == 'Localization.Tests' Or
         '$(MSBuildProjectName)' == 'DedicatedServer.Tests' Or
         '$(MSBuildProjectName)' == 'Desktop.Tests'">
 

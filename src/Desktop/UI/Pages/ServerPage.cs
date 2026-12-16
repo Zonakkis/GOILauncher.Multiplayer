@@ -2,6 +2,7 @@ using System;
 using FluentUGUI.Core;
 using FluentUGUI.Reactive;
 using FluentUGUI.Theme;
+using GOILauncher.Multiplayer.Localization;
 using GOILauncher.Multiplayer.UI.Config;
 using GOILauncher.Multiplayer.Unity;
 using UnityEngine;
@@ -20,12 +21,10 @@ internal sealed class ServerPage
 
     private IMultiplayerServer _server;
     private bool _suppressAutoSave;
-    private int _lastListenPort;
 
-    private readonly Signal<string> _statusTitle = Signal.Of("联机未启用");
-    private readonly Signal<string> _statusDetail = Signal.Of("请先在「设置」页启用联机模块");
     private readonly Signal<bool> _isRunning = Signal.Of(false);
     private readonly Signal<bool> _isLoaded = Signal.Of(false);
+    private readonly Signal<int> _listenPort = Signal.Of(MultiplayerSettings.DefaultServerPort);
     private readonly Signal<string> _portText = Signal.Of(PortInputHelper.FormatPort(MultiplayerSettings.DefaultServerPort));
     private readonly Signal<bool> _portReadOnly = Signal.Of(true);
     private readonly Signal<bool> _canStart = Signal.Of(false);
@@ -37,7 +36,7 @@ internal sealed class ServerPage
         _showToast = showToast ?? throw new ArgumentNullException(nameof(showToast));
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
 
-        _lastListenPort = _settings.ServerPort;
+        _listenPort.Value = _settings.ServerPort;
         SyncInputsFromSettings();
         _portText.Subscribe(OnServerPortChanged, emitImmediately: false);
 
@@ -59,7 +58,7 @@ internal sealed class ServerPage
             return;
 
         _server = null;
-        _lastListenPort = _settings.ServerPort;
+        _listenPort.Value = _settings.ServerPort;
         RefreshState();
     }
 
@@ -77,6 +76,25 @@ internal sealed class ServerPage
         Computed<Color> titleColor = Signal.Combine(_isRunning, _isLoaded, _theme, (running, loaded, t) =>
             running ? t.Primary : loaded ? t.TextPrimary : t.TextSecondary);
 
+        Computed<string> statusTitle = Signal.Combine(
+            Signal.Combine(_isLoaded, _isRunning, _listenPort, (loaded, running, port) => (loaded, running, port)),
+            L10n.Language,
+            (state, _) =>
+            {
+                if (!state.loaded)
+                    return L10n.Get("common.module_not_enabled");
+                return state.running
+                    ? L10n.Format("server.status.running_title", state.port)
+                    : L10n.Get("server.status.stopped_title");
+            });
+
+        Computed<string> statusDetail = Signal.Combine(_isLoaded, _isRunning, L10n.Language, (loaded, running, _) =>
+        {
+            if (!loaded)
+                return L10n.Get("server.status.not_loaded_detail");
+            return L10n.Get(running ? "server.status.running_detail" : "server.status.stopped_detail");
+        });
+
         return Column(spacing: 14f, children:
         [
             // 上段：居中状态区（平铺，不套卡片）
@@ -89,9 +107,9 @@ internal sealed class ServerPage
                     Row(spacing: 10f, mainAlign: MainAxisAlign.Center, crossAlign: CrossAxisAlign.Center, children:
                     [
                         Card().Bg(dotColor).Radius(5f).Size(10f, 10f),
-                        Label(_statusTitle).Title().Color(titleColor),
+                        Label(statusTitle).Title().Color(titleColor),
                     ]),
-                    Label(_statusDetail).Secondary().Align(TextAnchor.MiddleCenter),
+                    Label(statusDetail).Secondary().Align(TextAnchor.MiddleCenter),
                 ]).Flex(1),
 
             Divider(),
@@ -101,7 +119,7 @@ internal sealed class ServerPage
             [
                 Row(spacing: 12f, crossAlign: CrossAxisAlign.Center, children:
                 [
-                    Label("启动端口").Secondary().Width(84f),
+                    Label(L10n.Text("server.listen_port")).Secondary().Width(104f),
                     TextInput(_portText, placeholder: PortInputHelper.FormatPort(MultiplayerSettings.DefaultServerPort))
                         .IntegerOnly()
                         .MaxLength(5)
@@ -112,8 +130,8 @@ internal sealed class ServerPage
                 Gap(2f),
                 Row(spacing: 12f, children:
                 [
-                    Button("启动", OnStartClicked).Confirm().Enabled(_canStart).Flex(1),
-                    Button("停止", OnStopClicked).Danger().Enabled(_canStop).Flex(1),
+                    Button(L10n.Text("server.start"), OnStartClicked).Confirm().Enabled(_canStart).Flex(1),
+                    Button(L10n.Text("server.stop"), OnStopClicked).Danger().Enabled(_canStop).Flex(1),
                 ]),
             ]),
         ]).Fill();
@@ -139,13 +157,13 @@ internal sealed class ServerPage
         try
         {
             _server.Start(port);
-            _lastListenPort = port;
-            _showToast($"服务端已启动，监听端口 {port}");
+            _listenPort.Value = port;
+            _showToast(L10n.Format("server.toast.started", port));
         }
         catch (Exception ex)
         {
             Plugin.Logger.LogError("Failed to start server: " + ex);
-            _showToast($"服务端启动失败: {ex.Message}");
+            _showToast(L10n.Format("server.toast.start_failed", ex.Message));
         }
         finally
         {
@@ -164,12 +182,12 @@ internal sealed class ServerPage
         try
         {
             _server.Stop();
-            _showToast("服务端已停止");
+            _showToast(L10n.Get("server.toast.stopped"));
         }
         catch (Exception ex)
         {
             Plugin.Logger.LogError("Failed to stop server: " + ex);
-            _showToast($"服务端停止失败: {ex.Message}");
+            _showToast(L10n.Format("server.toast.stop_failed", ex.Message));
         }
         finally
         {
@@ -187,22 +205,6 @@ internal sealed class ServerPage
         _canStart.Value = loaded && !running;
         _canStop.Value = loaded && running;
         _portReadOnly.Value = !loaded || running;
-
-        if (!loaded)
-        {
-            _statusTitle.Value = "联机未启用";
-            _statusDetail.Value = "请先在「设置」页启用联机模块";
-        }
-        else if (running)
-        {
-            _statusTitle.Value = $"运行中 · 端口 {_lastListenPort}";
-            _statusDetail.Value = "内嵌服务端正在接受局域网或本机连接";
-        }
-        else
-        {
-            _statusTitle.Value = "未启动";
-            _statusDetail.Value = "设置监听端口后点击下方「启动」开启内嵌服务端";
-        }
     }
 
     private void SyncInputsFromSettings()
@@ -227,7 +229,7 @@ internal sealed class ServerPage
         {
             _settings.SetServerPort(port);
             if (_server == null || !_server.IsRunning)
-                _lastListenPort = port;
+                _listenPort.Value = port;
         }
     }
 }

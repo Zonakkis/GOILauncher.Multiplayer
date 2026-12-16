@@ -3,6 +3,7 @@ using FluentUGUI;
 using FluentUGUI.Core;
 using FluentUGUI.Reactive;
 using FluentUGUI.Theme;
+using GOILauncher.Multiplayer.Localization;
 using GOILauncher.Multiplayer.Unity;
 using GOILauncher.Multiplayer.Unity.Player;
 using MGC.Managers;
@@ -28,6 +29,7 @@ internal sealed class SpectatorHudOverlay : IDisposable
     private UiRoot _root;
     private GameObject _barRoot;
     private bool _themeSubscribed;
+    private bool _languageSubscribed;
 
     public bool IsBound => _client != null;
 
@@ -72,6 +74,12 @@ internal sealed class SpectatorHudOverlay : IDisposable
             _themeSubscribed = false;
         }
 
+        if (_languageSubscribed)
+        {
+            L10n.LanguageChanged -= OnLanguageChanged;
+            _languageSubscribed = false;
+        }
+
         Unbind();
 
         _root?.Dispose();
@@ -109,6 +117,12 @@ internal sealed class SpectatorHudOverlay : IDisposable
             ThemeManager.OnThemeChanged += OnMgcThemeChanged;
             _themeSubscribed = true;
         }
+
+        if (!_languageSubscribed)
+        {
+            L10n.LanguageChanged += OnLanguageChanged;
+            _languageSubscribed = true;
+        }
     }
 
     private UiNode BuildRoot()
@@ -119,7 +133,7 @@ internal sealed class SpectatorHudOverlay : IDisposable
                 padding: Insets.Symmetric(18f, 12f),
                 child: Row(spacing: 12f, crossAlign: CrossAxisAlign.Center, children:
                 [
-                    Button("上一个", () => _client?.SwitchSpectateTarget(-1))
+                    Button(L10n.Text("android.spectator.prev"), () => _client?.SwitchSpectateTarget(-1))
                         .FontSize(22)
                         .Radius(18f)
                         .Size(116f, 48f),
@@ -131,12 +145,12 @@ internal sealed class SpectatorHudOverlay : IDisposable
                         .Truncate()
                         .Flex(1),
 
-                    Button("下一个", () => _client?.SwitchSpectateTarget(1))
+                    Button(L10n.Text("android.spectator.next"), () => _client?.SwitchSpectateTarget(1))
                         .FontSize(22)
                         .Radius(18f)
                         .Size(116f, 48f),
 
-                    Button("退出旁观", () => _client?.StopSpectating())
+                    Button(L10n.Text("android.spectator.exit"), () => _client?.StopSpectating())
                         .Bg(t => t.Danger)
                         .TextColor(t => t.TextOnAction)
                         .FontSize(22)
@@ -147,7 +161,7 @@ internal sealed class SpectatorHudOverlay : IDisposable
                 .Bg(t => t.WindowBg)
                 .Radius(24f)
                 .RaycastTarget(true)
-                .AnchorAlign(TextAnchor.LowerCenter, size: new Vector2(760f, 74f), offset: new Vector2(0f, 34f))
+                .AnchorAlign(TextAnchor.LowerCenter, size: new Vector2(780f, 74f), offset: new Vector2(0f, 34f))
                 .OnMounted(go =>
                 {
                     _barRoot = go;
@@ -170,8 +184,8 @@ internal sealed class SpectatorHudOverlay : IDisposable
                 && !string.IsNullOrEmpty(target.Name)
                 && target.Name.Trim().Length > 0
                 ? target.Name
-                : $"玩家 #{targetId}";
-            _targetText.Value = "正在旁观：" + targetName;
+                : L10n.Format("player.fallback_name", targetId);
+            _targetText.Value = L10n.Format("spectator.watching", targetName);
         }
 
         UpdateVisibility();
@@ -195,6 +209,11 @@ internal sealed class SpectatorHudOverlay : IDisposable
     private void OnMgcThemeChanged(ThemeManager.ThemeColors _)
     {
         _theme.Value = AndroidTheme.ResolveCurrent();
+    }
+
+    private void OnLanguageChanged(string _)
+    {
+        Refresh();
     }
 
     private sealed class HudDriver : MonoBehaviour

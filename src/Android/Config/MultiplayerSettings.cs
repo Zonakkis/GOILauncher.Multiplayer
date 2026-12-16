@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using GOILauncher.Multiplayer.Localization;
 using MGC.Services;
 
 namespace GOILauncher.Multiplayer.Android.Config;
@@ -16,16 +17,18 @@ public sealed class MultiplayerSettings
     public const int DefaultClientPort = 9027;
     public const int DefaultServerPort = 9027;
     public const bool DefaultHideServerPage = true;
+    public const string DefaultLanguage = AppLanguage.Auto;
 
     public const int MinPort = 1;
     public const int MaxPort = 65535;
-    public const string InvalidPortMessage = "端口必须为 1-65535 的整数";
+    public static string InvalidPortMessage => L10n.Get("common.invalid_port");
 
     private const string KeyPlayerName = "PlayerName";
     private const string KeyClientHost = "ClientHost";
     private const string KeyClientPort = "ClientPort";
     private const string KeyServerPort = "ServerPort";
     private const string KeyHideServerPage = "HideServerPage";
+    private const string KeyLanguage = "Language";
 
     private readonly string _ownerName;
 
@@ -40,6 +43,7 @@ public sealed class MultiplayerSettings
         ClientPort = DefaultClientPort;
         ServerPort = DefaultServerPort;
         HideServerPage = DefaultHideServerPage;
+        Language = DefaultLanguage;
     }
 
     public string PlayerName { get; private set; }
@@ -52,6 +56,8 @@ public sealed class MultiplayerSettings
 
     public bool HideServerPage { get; private set; }
 
+    public string Language { get; private set; }
+
     public void Reload()
     {
         PlayerName = TrimOrEmpty(ConfigService.Get(ConfigCategory.Mod, _ownerName, KeyPlayerName, DefaultPlayerName));
@@ -59,6 +65,7 @@ public sealed class MultiplayerSettings
         ClientPort = NormalizePort(ConfigService.Get(ConfigCategory.Mod, _ownerName, KeyClientPort, DefaultClientPort), DefaultClientPort);
         ServerPort = NormalizePort(ConfigService.Get(ConfigCategory.Mod, _ownerName, KeyServerPort, DefaultServerPort), DefaultServerPort);
         HideServerPage = ConfigService.Get(ConfigCategory.Mod, _ownerName, KeyHideServerPage, DefaultHideServerPage);
+        Language = AppLanguage.NormalizeSetting(ConfigService.Get(ConfigCategory.Mod, _ownerName, KeyLanguage, DefaultLanguage));
     }
 
     public void SetPlayerName(string playerName)
@@ -119,6 +126,17 @@ public sealed class MultiplayerSettings
         ConfigService.FlushAll();
     }
 
+    public void SetLanguage(string language)
+    {
+        string value = AppLanguage.NormalizeSetting(language);
+        if (string.Equals(Language, value, StringComparison.Ordinal))
+            return;
+
+        Language = value;
+        ConfigService.Set(ConfigCategory.Mod, _ownerName, KeyLanguage, value);
+        ConfigService.FlushAll();
+    }
+
     public void Save(string playerName, string clientHost, int clientPort)
     {
         if (!IsValidPort(clientPort))
@@ -142,6 +160,7 @@ public sealed class MultiplayerSettings
         ConfigService.Set(ConfigCategory.Mod, _ownerName, KeyClientPort, ClientPort);
         ConfigService.Set(ConfigCategory.Mod, _ownerName, KeyServerPort, ServerPort);
         ConfigService.Set(ConfigCategory.Mod, _ownerName, KeyHideServerPage, HideServerPage);
+        ConfigService.Set(ConfigCategory.Mod, _ownerName, KeyLanguage, Language);
     }
 
     public static bool IsValidPort(int port)

@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- 未指定 GameTarget 时同时构建 Android (net35) 和 Windows (netstandard2.0)，
+         让 Desktop (netstandard2.0) 与 Android (net35) 同库共存；显式传 -GameTarget 时只构建对应平台。 -->
+    <TargetFrameworks Condition="'$(GameTarget)' == ''">net35;netstandard2.0</TargetFrameworks>
+    <TargetFramework Condition="'$(GameTarget)' == 'Windows'">netstandard2.0</TargetFramework>
+    <TargetFramework Condition="'$(GameTarget)' == 'Android'">net35</TargetFramework>
+    <AssemblyName>GOILauncher.Multiplayer.Localization</AssemblyName>
+    <RootNamespace>GOILauncher.Multiplayer.Localization</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Authors>Zonakkis</Authors>
+    <ProjectGuid>{E1D2C3B4-5A6F-4B7C-8D9E-0F1A2B3C4D5E}</ProjectGuid>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <DefineConstants Condition="'$(TargetFramework)' == 'netstandard2.0'">$(DefineConstants);WINDOWS</DefineConstants>
+    <DefineConstants Condition="'$(TargetFramework)' == 'net35'">$(DefineConstants);ANDROID</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Localization.Tests" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
+    <PackageReference Include="GettingOverIt.GameLibs" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net35'">
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net35" PrivateAssets="All" />
+    <PackageReference Include="GettingOverIt.GameLibs.Android" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FluentUGUI\FluentUGUI.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\zh-CN.json"
+                      LogicalName="GOILauncher.Multiplayer.Localization.Resources.zh-CN.json" />
+    <EmbeddedResource Include="Resources\en-US.json"
+                      LogicalName="GOILauncher.Multiplayer.Localization.Resources.en-US.json" />
+  </ItemGroup>
+
+</Project>

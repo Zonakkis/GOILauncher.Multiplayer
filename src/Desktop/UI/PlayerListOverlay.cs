@@ -5,6 +5,7 @@ using FluentUGUI.Core;
 using FluentUGUI.Reactive;
 using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.Core.Data.Models;
+using GOILauncher.Multiplayer.Localization;
 using GOILauncher.Multiplayer.Unity;
 using GOILauncher.Multiplayer.Unity.Player;
 using UnityEngine;
@@ -24,13 +25,13 @@ internal sealed class PlayerListOverlay : IDisposable
     private const string NoDistanceText = "-";
 
     private const float PlatformColumnWidth = 84f;
-    private const float StatusColumnWidth = 92f;
+    private const float StatusColumnWidth = 112f;
     private const float DistanceColumnWidth = 78f;
-    private const float ActionColumnWidth = 148f;
+    private const float ActionColumnWidth = 168f;
 
     private readonly ISignal<UiTheme> _theme;
-    private readonly Signal<string> _currentRoomText = Signal.Of("当前房间：未加入");
-    private readonly Signal<string> _roomOwnerText = Signal.Of("房主：-");
+    private readonly Signal<string> _currentRoomText = Signal.Of(string.Empty);
+    private readonly Signal<string> _roomOwnerText = Signal.Of(string.Empty);
     private readonly ReactiveList<PlayerRowState> _rowList = new();
     private readonly Dictionary<int, PlayerRowState> _rowsById = new();
     private readonly List<PlayerView> _ordered = new();
@@ -50,6 +51,8 @@ internal sealed class PlayerListOverlay : IDisposable
     public PlayerListOverlay(ISignal<UiTheme> theme)
     {
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
+        L10n.LanguageChanged += OnLanguageChanged;
+        RefreshRoomInfo();
     }
 
     public void EnsureCreated()
@@ -137,6 +140,7 @@ internal sealed class PlayerListOverlay : IDisposable
             return;
 
         _disposed = true;
+        L10n.LanguageChanged -= OnLanguageChanged;
         _root?.Dispose();
         _root = null;
     }
@@ -161,10 +165,10 @@ internal sealed class PlayerListOverlay : IDisposable
                     // 表头
                     Row(spacing: 8f, padding: Insets.H(8f), crossAlign: CrossAxisAlign.Center, children:
                     [
-                        Label("玩家").Small().Secondary().Flex(1),
-                        Label("平台").Small().Secondary().Align(TextAnchor.MiddleCenter).Width(PlatformColumnWidth),
-                        Label("状态").Small().Secondary().Align(TextAnchor.MiddleCenter).Width(StatusColumnWidth),
-                        Label("距离").Small().Secondary().Align(TextAnchor.MiddleCenter).Width(DistanceColumnWidth),
+                        Label(L10n.Text("player.col.player")).Small().Secondary().Flex(1),
+                        Label(L10n.Text("player.col.platform")).Small().Secondary().Align(TextAnchor.MiddleCenter).Width(PlatformColumnWidth),
+                        Label(L10n.Text("player.col.status")).Small().Secondary().Align(TextAnchor.MiddleCenter).Width(StatusColumnWidth),
+                        Label(L10n.Text("player.col.distance")).Small().Secondary().Align(TextAnchor.MiddleCenter).Width(DistanceColumnWidth),
                         Label(string.Empty).Width(ActionColumnWidth),
                     ]),
 
@@ -175,7 +179,7 @@ internal sealed class PlayerListOverlay : IDisposable
                         ForEach(_rowList, BuildPlayerRow, spacing: 4f),
                     ]).Flex(1),
 
-                    Label("按住 Space 可解锁鼠标点击传送或旁观")
+                    Label(L10n.Text("player.hint.unlock_mouse"))
                         .Small()
                         .Muted()
                         .Align(TextAnchor.MiddleRight),
@@ -185,7 +189,7 @@ internal sealed class PlayerListOverlay : IDisposable
                 .Radius(t => CornerRadius.All(t.RadiusCard))
                 .Border(1f)
                 .RaycastTarget(true)
-                .AnchorAlign(TextAnchor.MiddleCenter, size: new Vector2(700f, 400f)),
+                .AnchorAlign(TextAnchor.MiddleCenter, size: new Vector2(740f, 400f)),
         ]).Fill();
     }
 
@@ -193,6 +197,8 @@ internal sealed class PlayerListOverlay : IDisposable
     {
         Computed<Color> nameColor = Signal.Combine(row.IsLocal, _theme, (local, t) =>
             local ? t.Primary : t.TextPrimary);
+        Computed<string> spectateLabel = Signal.Combine(row.IsSpectatingTarget, L10n.Language, (isTarget, _) =>
+            L10n.Get(isTarget ? "player.action.exit_spectate" : "player.action.spectate"));
 
         return Row(spacing: 8f, padding: Insets.Symmetric(8f, 4f), crossAlign: CrossAxisAlign.Center, children:
         [
@@ -204,21 +210,21 @@ internal sealed class PlayerListOverlay : IDisposable
             [
                 Stack(children:
                 [
-                    Button("传送", () => TeleportRequested?.Invoke(row.PlayerId))
+                    Button(L10n.Text("player.action.teleport"), () => TeleportRequested?.Invoke(row.PlayerId))
                         .Primary()
                         .FontSize(t => t.FontSmall)
                         .Visible(row.CanTeleport)
                         .Height(28f)
                         .Fill(),
-                ]).Size(70f, 28f),
+                ]).Size(80f, 28f),
                 Stack(children:
                 [
-                    Button(row.SpectateButtonText, () => SpectateToggleRequested?.Invoke(row.PlayerId))
+                    Button(spectateLabel, () => SpectateToggleRequested?.Invoke(row.PlayerId))
                         .FontSize(t => t.FontSmall)
                         .Visible(row.ShowSpectateAction)
                         .Height(28f)
                         .Fill(),
-                ]).Size(70f, 28f),
+                ]).Size(80f, 28f),
             ]).Size(ActionColumnWidth, 28f),
         ]).Height(34f);
     }
@@ -288,16 +294,17 @@ internal sealed class PlayerListOverlay : IDisposable
     private void RefreshRoomInfo()
     {
         RoomInfo room = _client?.CurrentRoom;
-        _currentRoomText.Value = "当前房间：" + (room == null ? "未加入" : room.Name);
+        string roomDisplay = room == null ? L10n.Get("player.not_in_room") : RoomUiText.RoomName(room);
+        _currentRoomText.Value = L10n.Format("player.current_room", roomDisplay);
 
-        string ownerName = room == null ? "-" : "无";
+        string ownerName = room == null ? "-" : L10n.Get("common.none");
         if (room != null && room.OwnerPlayerId.HasValue)
         {
             ownerName = _client.TryGetPlayer(room.OwnerPlayerId.Value, out PlayerView owner) && !string.IsNullOrEmpty(owner.Name)
                 ? owner.Name
-                : "未知";
+                : L10n.Get("common.unknown");
         }
-        _roomOwnerText.Value = "房主：" + ownerName;
+        _roomOwnerText.Value = L10n.Format("player.room_owner", ownerName);
     }
 
     private void RefreshDistances()
@@ -346,8 +353,8 @@ internal sealed class PlayerListOverlay : IDisposable
     {
         row.CanTeleport.Value = view.CanTeleport;
         bool isTarget = view.IsSpectatingTarget;
+        row.IsSpectatingTarget.Value = isTarget;
         row.ShowSpectateAction.Value = isTarget || view.CanSpectate;
-        row.SpectateButtonText.Value = isTarget ? "退出" : "旁观";
     }
 
     private static string FormatPlayerStatus(PlayerStatus status)
@@ -355,11 +362,11 @@ internal sealed class PlayerListOverlay : IDisposable
         switch (status)
         {
             case PlayerStatus.Playing:
-                return "游戏中";
+                return L10n.Get("player.status.playing");
             case PlayerStatus.Spectating:
-                return "旁观中";
+                return L10n.Get("player.status.spectating");
             default:
-                return "未在游戏中";
+                return L10n.Get("player.status.not_in_game");
         }
     }
 
@@ -375,10 +382,20 @@ internal sealed class PlayerListOverlay : IDisposable
             RefreshRoomInfo();
     }
 
+    private void OnLanguageChanged(string _)
+    {
+        if (IsVisible)
+            RefreshPlayers();
+        else
+            RefreshRoomInfo();
+    }
+
     private static string FormatPlayerName(PlayerView player)
     {
-        string baseName = string.IsNullOrWhiteSpace(player.Name) ? $"玩家 #{player.Id}" : player.Name;
-        return player.IsLocal ? baseName + " (我)" : baseName;
+        string baseName = string.IsNullOrWhiteSpace(player.Name)
+            ? L10n.Format("player.fallback_name", player.Id)
+            : player.Name;
+        return player.IsLocal ? L10n.Format("player.local_suffix", baseName) : baseName;
     }
 
     private sealed class PlayerRowState
@@ -392,7 +409,7 @@ internal sealed class PlayerListOverlay : IDisposable
         public Signal<string> Distance { get; } = Signal.Of(NoDistanceText);
         public Signal<bool> CanTeleport { get; } = Signal.Of(false);
         public Signal<bool> ShowSpectateAction { get; } = Signal.Of(false);
-        public Signal<string> SpectateButtonText { get; } = Signal.Of("旁观");
+        public Signal<bool> IsSpectatingTarget { get; } = Signal.Of(false);
         public bool HasDistance { get; set; }
         public float LastDistance { get; set; }
 

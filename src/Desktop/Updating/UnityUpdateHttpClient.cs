@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using GOILauncher.Multiplayer.Localization;
 using UnityEngine.Networking;
 
 namespace GOILauncher.Multiplayer.Updating;
@@ -89,7 +90,7 @@ internal sealed class UnityUpdateHttpClient : IUpdateHttpClient
         }
         catch (Exception ex)
         {
-            onError?.Invoke("创建下载文件失败: " + ex.Message);
+            onError?.Invoke(L10n.Format("updater.http.create_file_failed", ex.Message));
             return;
         }
 
@@ -195,12 +196,12 @@ internal sealed class UnityUpdateHttpClient : IUpdateHttpClient
     private static string FormatError(UnityWebRequest req)
     {
         if (req.responseCode == 403)
-            return "GitHub API 访问受限（HTTP 403，可能触发频率限制），请稍后再试或手动前往发布页下载。";
+            return L10n.Get("updater.http.rate_limited");
         if (req.responseCode == 404)
-            return "未找到发行版信息（HTTP 404）。";
+            return L10n.Get("updater.http.not_found");
         if (req.responseCode > 0)
-            return $"网络请求失败（HTTP {req.responseCode}）: {req.error}";
-        return string.IsNullOrWhiteSpace(req.error) ? "网络连接失败，请检查网络或配置镜像前缀。" : req.error;
+            return L10n.Format("updater.http.status_failed", req.responseCode, req.error);
+        return string.IsNullOrWhiteSpace(req.error) ? L10n.Get("updater.http.network_failed") : req.error;
     }
 
     private sealed class PendingRequest

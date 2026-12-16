@@ -6,6 +6,7 @@ using FluentUGUI.Core;
 using FluentUGUI.Reactive;
 using FluentUGUI.Theme;
 using GOILauncher.Multiplayer.Core.Data.Models;
+using GOILauncher.Multiplayer.Localization;
 using GOILauncher.Multiplayer.Unity;
 using UnityEngine;
 using static FluentUGUI.UI;
@@ -29,7 +30,7 @@ internal sealed class RoomListPage
     private readonly Signal<bool> _canOperate = Signal.Of(false);
     private readonly Signal<bool> _showEdit = Signal.Of(false);
     private readonly Signal<bool> _showLeave = Signal.Of(false);
-    private readonly Signal<string> _emptyMessage = Signal.Of("联机未启用");
+    private readonly Signal<string> _emptyMessage = Signal.Of(string.Empty);
 
     public RoomListPage(RoomModalDialog roomDialog, Action<string> showToast, ISignal<UiTheme> theme)
     {
@@ -49,14 +50,14 @@ internal sealed class RoomListPage
         [
             Row(spacing: 12f, crossAlign: CrossAxisAlign.Center, children:
             [
-                Label("房间列表").Heading().Flex(1),
-                Button("创建房间", () => _roomDialog.ShowCreate())
+                Label(L10n.Text("room.list")).Heading().Flex(1),
+                Button(L10n.Text("room.create"), () => _roomDialog.ShowCreate())
                     .Primary()
                     .FontSize(24)
                     .Radius(22f)
                     .Enabled(_canOperate)
-                    .Size(148f, 54f),
-                Button("编辑房间", () => _roomDialog.ShowEdit())
+                    .Size(168f, 54f),
+                Button(L10n.Text("room.edit"), () => _roomDialog.ShowEdit())
                     .Bg(t => t.ButtonBg)
                     .TextColor(t => t.TextPrimary)
                     .FontSize(24)
@@ -64,20 +65,20 @@ internal sealed class RoomListPage
                     .Enabled(_canOperate)
                     .Visible(_showEdit)
                     .Size(148f, 54f),
-                Button("返回大厅", OnLeaveClicked)
+                Button(L10n.Text("android.rooms.leave_to_lobby"), OnLeaveClicked)
                     .Danger()
                     .FontSize(24)
                     .Radius(22f)
                     .Enabled(_canOperate)
                     .Visible(_showLeave)
-                    .Size(148f, 54f),
-                Button("刷新", OnRefreshClicked)
+                    .Size(132f, 54f),
+                Button(L10n.Text("common.refresh"), OnRefreshClicked)
                     .Bg(t => t.ButtonBg)
                     .TextColor(t => t.TextPrimary)
                     .FontSize(24)
                     .Radius(22f)
                     .Enabled(_canOperate)
-                    .Size(112f, 54f),
+                    .Size(124f, 54f),
             ]).Height(56f),
 
             FluentUGUI.UI.ScrollView(spacing: 12f, padding: Insets.All(2f), children:
@@ -138,13 +139,13 @@ internal sealed class RoomListPage
         _showLeave.Value = isNonLobby;
 
         if (_client == null)
-            _emptyMessage.Value = "联机未启用";
+            _emptyMessage.Value = L10n.Get("common.module_not_enabled");
         else if (!_client.IsConnected)
-            _emptyMessage.Value = "未连接到服务器，请先在「连接服务器」页连接。";
+            _emptyMessage.Value = L10n.Get("android.rooms.empty.not_connected");
         else if (_client.CurrentRoom == null)
-            _emptyMessage.Value = "正在同步房间列表...";
+            _emptyMessage.Value = L10n.Get("android.rooms.empty.syncing");
         else if (_rooms.Count == 0)
-            _emptyMessage.Value = "暂无房间";
+            _emptyMessage.Value = L10n.Get("android.rooms.empty.none");
         else
             _emptyMessage.Value = string.Empty;
     }
@@ -154,11 +155,15 @@ internal sealed class RoomListPage
         string countText = FormatCount(room);
         Computed<bool> isCurrent = _currentRoomId.Select(id => id.HasValue && id.Value == room.Id);
 
-        Computed<string> metaText = isCurrent.Select(curr =>
-            curr ? $"{countText} 人  ·  当前所在房间"
-            : room.IsFull ? $"{countText} 人  ·  房间已满"
-            : room.HasPassword ? $"{countText} 人  ·  需要密码"
-            : $"{countText} 人  ·  公开房间");
+        Val<string> roomName = room.IsLobby
+            ? L10n.Text("room.lobby_name")
+            : new Val<string>(room.Name);
+
+        Computed<string> metaText = Signal.Combine(isCurrent, L10n.Language, (curr, _) =>
+            curr ? L10n.Format("android.rooms.meta.current", countText)
+            : room.IsFull ? L10n.Format("android.rooms.meta.full", countText)
+            : room.HasPassword ? L10n.Format("android.rooms.meta.password", countText)
+            : L10n.Format("android.rooms.meta.public", countText));
 
         Computed<Color> metaColor = Signal.Combine(isCurrent, _theme, (curr, t) =>
             curr ? t.StatusSuccess
@@ -169,7 +174,8 @@ internal sealed class RoomListPage
         Computed<bool> showJoin = isCurrent.Select(curr => !curr && !room.IsFull);
         Computed<bool> showBadge = isCurrent.Select(curr => curr || room.IsFull);
 
-        Computed<string> badgeText = isCurrent.Select(curr => curr ? "当前房间" : "已满");
+        Computed<string> badgeText = Signal.Combine(isCurrent, L10n.Language, (curr, _) =>
+            L10n.Get(curr ? "room.status.current" : "room.status.full"));
         Computed<Color> badgeBg = Signal.Combine(isCurrent, _theme, (curr, t) =>
             curr ? t.Primary : t.ButtonBg);
         Computed<Color> badgeFg = Signal.Combine(isCurrent, _theme, (curr, t) =>
@@ -181,13 +187,13 @@ internal sealed class RoomListPage
             [
                 Column(spacing: 4f, children:
                 [
-                    Label(room.Name).Size(27).Bold().Truncate().Height(34f),
+                    Label(roomName).Size(27).Bold().Truncate().Height(34f),
                     Label(metaText).Size(22).Color(metaColor).Height(28f),
                 ]).Flex(1),
 
                 Stack(children:
                 [
-                    Button("加入", () => OnJoinClicked(room))
+                    Button(L10n.Text("room.join"), () => OnJoinClicked(room))
                         .Primary()
                         .FontSize(24)
                         .Radius(22f)
@@ -236,7 +242,7 @@ internal sealed class RoomListPage
             return;
 
         _client.RefreshRooms();
-        _showToast?.Invoke("正在刷新房间列表...");
+        _showToast?.Invoke(L10n.Get("android.rooms.toast.refreshing"));
         Refresh();
     }
 
@@ -293,9 +299,9 @@ internal sealed class RoomListPage
         if (result.IsSuccess)
         {
             if (!_roomDialog.IsOpen && result.Operation == RoomOperation.Join)
-                _showToast?.Invoke("已加入房间");
+                _showToast?.Invoke(L10n.Get("android.rooms.toast.joined"));
             else if (result.Operation == RoomOperation.Leave)
-                _showToast?.Invoke("已返回大厅");
+                _showToast?.Invoke(L10n.Get("android.rooms.toast.left_to_lobby"));
             return;
         }
 
